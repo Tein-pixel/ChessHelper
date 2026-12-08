@@ -50,3 +50,15 @@ OpenRouter's model list is refreshed in-app. It is filtered to image input, zero
 - Image-only piece placement does not restore castling rights, en-passant targets, half-move clock, fullmove number or move history.
 - Side-to-move is only reliable when a visible turn indicator can be read; otherwise the selected player side is the fallback.
 - Free provider endpoints have limits and can change availability.
+
+
+## Optional Accessibility UI reader (0.3.0)
+
+- Registered as a user-enabled Android AccessibilityService.
+- The XML config filters events to the official Chess.com Android package `com.chess`.
+- Inspects only visible text/content descriptions for a small allowlist of turn/game-result phrases.
+- Stores normalized status codes and timestamp only; does not retain raw text.
+- No gesture capability, click actions, input injection, or screen-control automation.
+- The recognized turn hint is used as a recent side-to-move hint for FEN/Stockfish analysis; it expires after 4.5 seconds.
+- This is supplementary. It cannot see chess pieces drawn into a custom canvas; MediaProjection/vision remains responsible for board and piece recognition.
+- Accessibility must be enabled manually by the device owner in Android Settings and is not required for normal operation.

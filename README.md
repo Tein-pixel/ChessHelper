@@ -32,3 +32,10 @@ The local piece classifier is calibrated for standard-start positions and piece 
 Use only for practice, puzzles and games against bots. Do not use engine assistance in live games against people or rated matches.
 
 See [RESEARCH.md](RESEARCH.md), [NOTICE.md](NOTICE.md), and [LICENSE](LICENSE).
+
+
+## Optional Chess.com UI reader (0.3.0)
+
+ChessHelper can optionally enable an Android AccessibilityService limited to the Chess.com Android app package (`com.chess`). It looks for visible turn/game-status labels and stores only a normalized state (for example, WHITE_TO_MOVE or YOUR_TURN). Raw UI text is not persisted or sent to an API. The service does not click, swipe, or automate moves.
+
+Enable it manually from **UI Reader → Enable** in ChessHelper, then select ChessHelper UI Reader in Android Accessibility settings. This permission is optional; screen capture and local board recognition continue to work without it. It only helps when Chess.com exposes useful labels in its accessibility tree.

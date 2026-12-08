@@ -1,1 +1,15 @@
-<resources><string name="app_name">ChessHelper</string><string name="tagline">VISUAL CHESS ASSISTANT · STOCKFISH</string><string name="start">Start screen scan</string><string name="stop">Stop session</string><string name="grant_overlay">Allow floating window</string><string name="overlay_granted">Floating window allowed ✓</string><string name="status_idle">Ready · practice and bot mode</string><string name="status_running">Screen scan active — see floating helper</string><string name="notif_channel">ChessHelper session</string><string name="notif_title">ChessHelper is scanning</string><string name="notif_text">Tap Stop on the floating panel to end the session</string><string name="how_it_works">Automatic board recognition</string><string name="how_it_works_body">1. Choose your side. 2. Open a practice, puzzle, or bot game. 3. Allow overlay and screen capture. 4. ChessHelper locates the board and reads piece positions. 5. Stable changes are confirmed before analysis. 6. Vision API is a fallback when local recognition cannot calibrate.</string></resources>
+<resources>
+    <string name="app_name">ChessHelper</string>
+    <string name="tagline">CHESS ANALYSIS</string>
+    <string name="start">Start screen scan</string>
+    <string name="stop">Stop session</string>
+    <string name="grant_overlay">Allow floating window</string>
+    <string name="overlay_granted">Floating window allowed ✓</string>
+    <string name="status_idle">Ready · practice and bot mode</string>
+    <string name="status_running">Screen scan active — see floating helper</string>
+    <string name="notif_channel">ChessHelper session</string>
+    <string name="notif_title">ChessHelper is scanning</string>
+    <string name="notif_text">Tap Stop on the floating panel to end the session</string>
+    <string name="accessibility_reader_label">ChessHelper UI Reader</string>
+    <string name="accessibility_reader_description">Optional Chess.com UI status reader. Reads visible turn and game-status labels inside Chess.com only. Does not tap, swipe, or control the game. Raw screen text is not stored or sent.</string>
+</resources>

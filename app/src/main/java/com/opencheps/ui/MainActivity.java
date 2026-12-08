@@ -23,6 +23,7 @@ import androidx.core.app.ActivityCompat;
 import com.opencheps.R;
 import com.opencheps.ai.AiSettingsActivity;
 import com.opencheps.capture.ScreenCaptureService;
+import com.opencheps.util.ChessUiState;
 import com.opencheps.util.Prefs;
 
 public class MainActivity extends AppCompatActivity {
@@ -30,6 +31,8 @@ public class MainActivity extends AppCompatActivity {
     private Button connectButton;
     private Button stopButton;
     private Button modelsButton;
+    private Button accessibilityButton;
+    private TextView accessibilityStatus;
     private TextView statusText;
     private TextView thinkLabel;
     private TextView linesLabel;
@@ -71,6 +74,8 @@ public class MainActivity extends AppCompatActivity {
         connectButton = findViewById(R.id.btnStart);
         stopButton = findViewById(R.id.btnStop);
         modelsButton = findViewById(R.id.btnAiSettings);
+        accessibilityButton = findViewById(R.id.btnAccessibility);
+        accessibilityStatus = findViewById(R.id.accessibilityStatus);
         statusText = findViewById(R.id.status);
         thinkLabel = findViewById(R.id.thinkLabel);
         linesLabel = findViewById(R.id.multiPvLabel);
@@ -131,6 +136,8 @@ public class MainActivity extends AppCompatActivity {
         stopButton.setOnClickListener(v -> stopSession());
         modelsButton.setOnClickListener(v ->
                 startActivity(new Intent(this, AiSettingsActivity.class)));
+        accessibilityButton.setOnClickListener(v ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
         if (Build.VERSION.SDK_INT >= 33) {
             ActivityCompat.requestPermissions(this,
@@ -153,6 +160,14 @@ public class MainActivity extends AppCompatActivity {
         blackSide.setTextColor(!white ? 0xFFE8ECE8 : 0xFF929BA4);
     }
 
+    private void refreshAccessibilityState() {
+        boolean enabled = ChessUiState.isReaderEnabled(this);
+        accessibilityButton.setText(enabled ? "Enabled · Settings" : "Enable");
+        accessibilityStatus.setText(enabled
+                ? "On · Chess.com labels only"
+                : "Optional · Chess.com status labels only");
+    }
+
     private void stopSession() {
         stopService(new Intent(this, ScreenCaptureService.class));
         statusText.setText("Disconnected");
@@ -165,6 +180,7 @@ public class MainActivity extends AppCompatActivity {
         boolean allowed = Settings.canDrawOverlays(this);
         overlayButton.setText(allowed ? "Overlay allowed" : "Allow overlay");
         connectButton.setEnabled(allowed);
+        refreshAccessibilityState();
     }
 
     private void requestOverlayPermission() {

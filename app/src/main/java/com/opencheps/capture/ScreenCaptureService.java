@@ -35,6 +35,7 @@ import com.opencheps.overlay.ArrowOverlayView;
 import com.opencheps.overlay.FloatingPanel;
 import com.opencheps.overlay.OverlayService;
 import com.opencheps.util.Prefs;
+import com.opencheps.util.ChessUiState;
 import com.opencheps.util.Side;
 import com.opencheps.vision.BoardDetector;
 import com.opencheps.vision.FenBuilder;
@@ -257,6 +258,13 @@ public class ScreenCaptureService extends Service {
             }
             lostBoardCount = 0;
             lastKnownBoard = board;
+
+            if ("GAME_OVER".equals(ChessUiState.getStatus(getApplicationContext()))) {
+                OverlayService.clearArrowsOnly();
+                panelEval("");
+                panelStatus("Game finished");
+                return;
+            }
             Rect screenBounds = boardBoundsOnScreen(board);
             OverlayService.setBoardBounds(screenBounds);
 
@@ -279,7 +287,8 @@ public class ScreenCaptureService extends Service {
                 }
                 OverlayService.setBoardFrameColor(0x6600C853);
                 confirmedGrid = startingGridFor(userSide);
-                observedStm = Side.WHITE;
+                Side uiTurn = ChessUiState.getTurnSide(getApplicationContext());
+                observedStm = uiTurn == null ? Side.WHITE : uiTurn;
                 candidateGrid = null;
                 candidateRepeats = 0;
                 panelStatus("Calibrated · you play " + userSide);
@@ -393,7 +402,7 @@ public class ScreenCaptureService extends Service {
         if (!hash.equals(visionCandidateHash)) { visionCandidateHash=hash; visionStableFrames=1; panelStatus("Board found · confirming…"); return; }
         if (++visionStableFrames<2 || hash.equals(remoteBoardHash)) return;
         panelStatus("Reading board with AI vision…");
-        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,userSide);
+        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,turnHintOrUserSide());
         remoteBoardHash=hash; visionCandidateHash=""; visionStableFrames=0;
         if(pos==null){panelStatus("Vision uncertain · keeping last valid position");return;}
         remoteVisionMode=true; remoteBottomSide=pos.bottomSide; confirmedGrid=pos.grid;
@@ -407,7 +416,7 @@ public class ScreenCaptureService extends Service {
         if(!hash.equals(visionCandidateHash)){visionCandidateHash=hash;visionStableFrames=1;panelStatus("Position changed · confirming…");return;}
         if(++visionStableFrames<2)return;
         panelStatus("Updating position with vision…");
-        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,userSide);
+        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,turnHintOrUserSide());
         visionCandidateHash="";visionStableFrames=0;
         if(pos==null){panelStatus("Position unclear · retaining last position");return;}
         MoveAnalyzer.Result move=MoveAnalyzer.analyze(confirmedGrid,pos.grid);
@@ -416,6 +425,11 @@ public class ScreenCaptureService extends Service {
         if(observedStm==userSide)queryEngineAndRender(board,bmp);
         else {OverlayService.clearArrowsOnly();panelEval("");panelStatus("Opponent to move");}
     }
+    private Side turnHintOrUserSide() {
+        Side hint = ChessUiState.getTurnSide(getApplicationContext());
+        return hint == null ? userSide : hint;
+    }
+
     private Side activeBottomSide(){return remoteVisionMode?remoteBottomSide:(classifier.isTrained()?classifier.bootstrapSide():Side.WHITE);}
     private char[][] forceValidGrid(char[][] grid) {
         FenBuilder.Validation v = FenBuilder.validate(
@@ -425,6 +439,8 @@ public class ScreenCaptureService extends Service {
 
     private void queryEngineAndRender(BoardDetector.Board board, Bitmap currentBitmap) {
         if (confirmedGrid == null) return;
+        Side uiTurn = ChessUiState.getTurnSide(getApplicationContext());
+        if (uiTurn != null) observedStm = uiTurn;
         FenBuilder.Validation v = FenBuilder.validate(
                 activeBottomSide() == Side.BLACK
                         ? FenBuilder.flip(confirmedGrid) : confirmedGrid);
