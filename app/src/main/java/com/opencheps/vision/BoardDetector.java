@@ -25,9 +25,10 @@ public class BoardDetector {
         long t0 = System.nanoTime();
 
         int W0 = src.getWidth(), H0 = src.getHeight();
-        float scale = (float) WORK_MAX_EDGE / Math.max(W0, H0);
-        int W = Math.max(64, Math.round(W0 * scale));
-        int H = Math.max(64, Math.round(H0 * scale));
+        float scale = Math.min(1f, (float) WORK_MAX_EDGE / Math.max(W0, H0));
+        int W = Math.round(W0 * scale);
+        int H = Math.round(H0 * scale);
+        if (W < 48 || H < 48) return null;
 
         Bitmap work = (scale < 0.999f)
                 ? Bitmap.createScaledBitmap(src, W, H, true)
@@ -57,7 +58,7 @@ public class BoardDetector {
             }
         }
 
-        int minSide = Math.max(80, Math.min(W, H) / 3);
+        int minSide = Math.max(56, Math.min(W, H) / 3);
         int maxSide = (int) (Math.min(W, H) * 0.98);
 
         Candidate best = null;
@@ -68,8 +69,8 @@ public class BoardDetector {
             if (cell < 5) continue;
             int corrected = cell * 8;
             int posStep = Math.max(3, cell / 2);
-            for (int y = 0; y + corrected < H; y += posStep) {
-                for (int x = 0; x + corrected < W; x += posStep) {
+            for (int y = 0; y + corrected <= H; y += posStep) {
+                for (int x = 0; x + corrected <= W; x += posStep) {
                     double score = checkerScore(ii, Wp, x, y, cell);
                     if (best == null || score > best.score) {
                         best = new Candidate(x, y, corrected, cell, score);
@@ -101,7 +102,7 @@ public class BoardDetector {
         for (int dy = -cell; dy <= cell; dy += 2) {
             for (int dx = -cell; dx <= cell; dx += 2) {
                 int x = c.x + dx, y = c.y + dy;
-                if (x < 0 || y < 0 || x + c.side >= W || y + c.side >= H) continue;
+                if (x < 0 || y < 0 || x + c.side > W || y + c.side > H) continue;
                 double sc = checkerScore(ii, Wp, x, y, cell);
                 if (sc > best.score) best = new Candidate(x, y, c.side, cell, sc);
             }
@@ -111,7 +112,7 @@ public class BoardDetector {
             if (newCell < 5) continue;
             int newSide = newCell * 8;
             int x = best.x, y = best.y;
-            if (x + newSide >= W || y + newSide >= H) continue;
+            if (x + newSide > W || y + newSide > H) continue;
             double sc = checkerScore(ii, Wp, x, y, newCell);
             if (sc > best.score) best = new Candidate(x, y, newSide, newCell, sc);
         }

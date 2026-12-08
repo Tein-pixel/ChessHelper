@@ -11,5 +11,5 @@
     <string name="notif_title">ChessHelper is scanning</string>
     <string name="notif_text">Tap Stop on the floating panel to end the session</string>
     <string name="accessibility_reader_label">ChessHelper UI Reader</string>
-    <string name="accessibility_reader_description">Optional Chess.com UI status reader. Reads visible turn and game-status labels inside Chess.com only. Does not tap, swipe, or control the game. Raw screen text is not stored or sent.</string>
+    <string name="accessibility_reader_description">Required safety guard for screen scanning. Tracks when Chess.com is foreground and pauses engine recommendations; reads only visible Chess.com turn and game-status labels. Does not tap, swipe, or control the game. Raw screen text is not stored or sent.</string>
 </resources>

@@ -20,6 +20,8 @@ OpenRouter's model list is refreshed in-app. It is filtered to image input, zero
 
 - [Gemini 3.5 Flash model details](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash)
 - [Gemini 3.5 Flash-Lite model details](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash-lite)
+- [FIDE Laws of Chess](https://handbook.fide.com/chapter/E012023)
+- [Chess.com Fair Play Policy](https://www.chess.com/legal/fair-play)
 - [Gemini API pricing and free-tier rows](https://ai.google.dev/gemini-api/docs/pricing)
 - [Groq image/vision support](https://console.groq.com/docs/vision)
 - [Groq supported model IDs](https://console.groq.com/docs/models)

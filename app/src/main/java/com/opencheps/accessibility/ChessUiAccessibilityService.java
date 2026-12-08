@@ -25,6 +25,15 @@ public final class ChessUiAccessibilityService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
+
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            boolean chessCom = TARGET_PACKAGE.contentEquals(event.getPackageName());
+            if (chessCom) ChessUiState.setChessComForeground(this, true);
+            else ChessUiState.clearChessComState(this);
+        }
+
+        // Only read the accessibility tree of Chess.com. Other apps are used
+        // only for the foreground boolean needed by the fair-play gate.
         if (!TARGET_PACKAGE.contentEquals(event.getPackageName())) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -130,6 +139,7 @@ public final class ChessUiAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        // No spoken feedback or gesture stream is active.
+        // Fail closed until a new top-level window event establishes the foreground.
+        ChessUiState.setChessComForeground(this, true);
     }
 }

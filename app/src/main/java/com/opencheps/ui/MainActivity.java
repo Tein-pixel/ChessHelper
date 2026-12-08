@@ -129,6 +129,11 @@ public class MainActivity extends AppCompatActivity {
 
         overlayButton.setOnClickListener(v -> requestOverlayPermission());
         connectButton.setOnClickListener(v -> {
+            if (!ChessUiState.isReaderEnabled(this)) {
+                toast("Enable Safety Guard first");
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                return;
+            }
             if (!Settings.canDrawOverlays(this)) {
                 toast("Allow the floating window first");
                 requestOverlayPermission();
@@ -167,22 +172,25 @@ public class MainActivity extends AppCompatActivity {
         boolean enabled = ChessUiState.isReaderEnabled(this);
         accessibilityButton.setText(enabled ? "Enabled · Settings" : "Enable");
         accessibilityStatus.setText(enabled
-                ? "On · Chess.com labels only"
-                : "Optional · Chess.com status labels only");
+                ? (ChessUiState.isChessComForeground(this)
+                    ? "Chess.com active · engine suggestions blocked"
+                    : "Safety guard active · required before scanning")
+                : "Required safety guard · tap Enable");
     }
 
     private void stopSession() {
         stopService(new Intent(this, ScreenCaptureService.class));
         statusText.setText("Disconnected");
         stopButton.setEnabled(false);
-        connectButton.setEnabled(Settings.canDrawOverlays(this));
+        connectButton.setEnabled(Settings.canDrawOverlays(this)
+                && ChessUiState.isReaderEnabled(this));
     }
 
     @Override protected void onResume() {
         super.onResume();
         boolean allowed = Settings.canDrawOverlays(this);
         overlayButton.setText(allowed ? "Overlay allowed" : "Allow overlay");
-        connectButton.setEnabled(allowed);
+        connectButton.setEnabled(allowed && ChessUiState.isReaderEnabled(this));
         refreshAccessibilityState();
     }
 

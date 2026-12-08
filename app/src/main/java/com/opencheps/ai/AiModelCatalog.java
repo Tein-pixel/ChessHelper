@@ -99,8 +99,11 @@ public final class AiModelCatalog {
                 if (!acceptsImage) continue;
 
                 JSONObject pricing = item.optJSONObject("pricing");
-                if (pricing == null || !isZero(pricing.optString("prompt", "-"))
-                        || !isZero(pricing.optString("completion", "-"))) continue;
+                if (pricing == null
+                        || !isFreePrice(pricing, "prompt")
+                        || !isFreePrice(pricing, "completion")
+                        || !isFreePrice(pricing, "image")
+                        || !isFreePrice(pricing, "request")) continue;
 
                 String name = item.optString("name", id);
                 models.add(new Model(id, name));
@@ -133,9 +136,13 @@ public final class AiModelCatalog {
         }
     }
 
-    private static boolean isZero(String value) {
+    /** Missing price fields are not applicable; present malformed/non-zero fields fail closed. */
+    private static boolean isFreePrice(JSONObject pricing, String field) {
+        if (!pricing.has(field) || pricing.isNull(field)) return true;
+        Object raw = pricing.opt(field);
+        if (raw == null) return true;
         try {
-            return Double.parseDouble(value) == 0.0d;
+            return Double.parseDouble(String.valueOf(raw)) == 0.0d;
         } catch (Exception ignored) {
             return false;
         }

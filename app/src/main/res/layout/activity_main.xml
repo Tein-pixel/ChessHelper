@@ -178,7 +178,7 @@
                 android:layout_weight="1"
                 android:layout_height="wrap_content">
                 <TextView
-                    android:text="UI READER"
+                    android:text="SAFETY GUARD"
                     android:textSize="10sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.10"
@@ -187,7 +187,7 @@
                     android:layout_height="wrap_content"/>
                 <TextView
                     android:id="@+id/accessibilityStatus"
-                    android:text="Optional · Chess.com status labels only"
+                    android:text="Required before starting screen scan"
                     android:textSize="11sp"
                     android:textColor="#FF9AA3AB"
                     android:layout_marginTop="2dp"

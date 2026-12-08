@@ -5,7 +5,7 @@ Android chess-position assistant with on-device board detection and Stockfish an
 ## Current build
 
 - Android screen capture is connected first; scanning stays idle until **Play** is pressed on the floating panel.
-- Local board detection and piece-template recognition.
+- Local board detection and piece-template recognition, with user-selected board orientation and cross-colour template matching.
 - Optional vision fallback after a stable board change.
 - Gemini is restricted to **Gemini 3.5 Flash** and **Gemini 3.5 Flash-Lite**.
 - Groq vision uses Qwen 3.8 27B.

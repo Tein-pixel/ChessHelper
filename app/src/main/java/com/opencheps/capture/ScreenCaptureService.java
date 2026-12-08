@@ -42,6 +42,7 @@ import com.opencheps.vision.FenBuilder;
 import com.opencheps.vision.FenMetadataTracker;
 import com.opencheps.vision.MoveAnalyzer;
 import com.opencheps.vision.PieceClassifier;
+import com.opencheps.vision.PositionLegality;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -66,6 +67,17 @@ public class ScreenCaptureService extends Service {
 
     private MediaProjection projection;
     private VirtualDisplay   virtualDisplay;
+    private DisplayManager displayManager;
+    private final DisplayManager.DisplayListener displayListener =
+            new DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int displayId) {}
+                @Override public void onDisplayRemoved(int displayId) {}
+                @Override public void onDisplayChanged(int displayId) {
+                    if (displayId == android.view.Display.DEFAULT_DISPLAY && worker != null) {
+                        worker.post(ScreenCaptureService.this::refreshCaptureMetrics);
+                    }
+                }
+            };
     private ImageReader      reader;
     private HandlerThread    workerThread;
     private Handler          worker;
@@ -84,6 +96,8 @@ public class ScreenCaptureService extends Service {
     private float capToScreenX = 1f, capToScreenY = 1f;
     private volatile boolean busy = false;
     private volatile boolean paused = true;
+    private volatile boolean serviceDestroyed = false;
+    private boolean chessComBlocked = false;
 
     private Side userSide = Side.WHITE;
 
@@ -104,12 +118,31 @@ public class ScreenCaptureService extends Service {
     @Nullable @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        // A projection token cannot be restored after process death. Never
+        // restart a capture session from a null sticky-service intent.
+        if (intent == null) {
+            Log.w(TAG, "Null restart intent · stopping expired capture session");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (ACTION_STOP.equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
         }
+        // Ignore accidental duplicate starts; do not replace an active
+        // MediaProjection token or create a second engine/worker loop.
+        if (projection != null || workerThread != null) {
+            Log.w(TAG, "Capture session already active · ignoring duplicate start");
+            return START_NOT_STICKY;
+        }
 
-        startInForeground();
+        try {
+            startInForeground();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not enter foreground state", e);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent data = intent.getParcelableExtra(EXTRA_RESULT_DATA);
@@ -119,7 +152,13 @@ public class ScreenCaptureService extends Service {
 
         MediaProjectionManager mpm =
                 (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        projection = mpm.getMediaProjection(resultCode, data);
+        try {
+            projection = mpm.getMediaProjection(resultCode, data);
+        } catch (Exception e) {
+            Log.e(TAG, "MediaProjection acquisition failed", e);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (projection == null) {
             Log.e(TAG, "MediaProjection acquisition failed");
             stopSelf();
@@ -127,6 +166,12 @@ public class ScreenCaptureService extends Service {
         }
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() { stopSelf(); }
+
+            @Override public void onCapturedContentResize(int width, int height) {
+                if (worker != null) {
+                    worker.post(() -> resizeCapture(width, height));
+                }
+            }
         }, null);
 
         workerThread = new HandlerThread("oc-worker", Thread.NORM_PRIORITY);
@@ -148,11 +193,17 @@ public class ScreenCaptureService extends Service {
             }
         });
 
-        setupVirtualDisplay();
+        try {
+            setupVirtualDisplay();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not create virtual display", e);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         wirePanel();
         worker.postDelayed(sampleLoop, 1000);
         panelStatus("Connected · tap Play to scan");
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void wirePanel() {
@@ -253,6 +304,37 @@ public class ScreenCaptureService extends Service {
 
     private void sampleOnce() {
         if (busy || reader == null) return;
+
+        if (!ChessUiState.isReaderEnabled(getApplicationContext())) {
+            if (!chessComBlocked) {
+                chessComBlocked = true;
+                OverlayService.clearAll();
+                currentPvs.clear();
+                currentArrows.clear();
+                panelEval("");
+                panelStatus("Enable UI Reader safety guard before scanning");
+            }
+            drainReader();
+            return;
+        }
+
+        if (ChessUiState.isChessComForeground(getApplicationContext())) {
+            if (!chessComBlocked) {
+                chessComBlocked = true;
+                classifier.reset();
+                resetGameState();
+                OverlayService.clearAll();
+                panelEval("");
+                panelStatus("Chess.com detected · engine suggestions paused for fair play");
+            }
+            drainReader();
+            return;
+        } else if (chessComBlocked) {
+            chessComBlocked = false;
+            classifier.reset();
+            resetGameState();
+            panelStatus("Study screen detected · show a practice position");
+        }
         Image img;
         try { img = reader.acquireLatestImage(); }
         catch (Exception e) { return; }
@@ -295,7 +377,7 @@ public class ScreenCaptureService extends Service {
 
             if (remoteVisionMode) { processRemoteVisionFrame(bmp, board); return; }
             if (!classifier.isTrained()) {
-                boolean ok = classifier.tryBootstrap(bmp, board);
+                boolean ok = classifier.tryBootstrap(bmp, board, userSide);
                 if (!ok) { tryInitialVisionRead(bmp, board); return; }
                 Side detected = classifier.bootstrapSide();
                 remoteBottomSide = detected;
@@ -323,8 +405,6 @@ public class ScreenCaptureService extends Service {
 
             char[][] grid = classifier.classifyBoard(bmp, board);
             if (grid == null) return;
-
-            grid = repairWithMoveLogic(confirmedGrid, grid);
 
             if (gridsEqual(grid, confirmedGrid)) {
                 candidateGrid = null;
@@ -362,55 +442,42 @@ public class ScreenCaptureService extends Service {
                 return;
             }
 
-            MoveAnalyzer.Result m = MoveAnalyzer.analyze(confirmedGrid, grid);
+            MoveAnalyzer.Result m = MoveAnalyzer.analyze(
+                    confirmedGrid, grid, activeBottomSide(),
+                    fenMetadata.castlingRights(), fenMetadata.enPassantTarget());
             Log.i(TAG, "Move attempt: kind=" + m.kind + " mover=" + m.mover
                     + " changes=" + m.changeCount);
 
             if (m.kind == MoveAnalyzer.Kind.UNKNOWN || m.mover == null) {
                 if (candidateRepeats >= 5) {
-                    char[][] forced = forceValidGrid(grid);
-                    if (forced != null) {
-                        confirmedGrid = forced;
-                        fenMetadata.resetUnknown();
-                        currentPvs.clear();
-                        currentArrows.clear();
-                        lastEngineFen = "";
-                        classifier.commitConfirmed(confirmedGrid, bmp, board);
-                        fenMetadata.resetUnknown();
-                        currentPvs.clear();
-                        currentArrows.clear();
-                        lastEngineFen = "";
-                        observedStm = ChessUiState.getTurnSide(getApplicationContext());
-                        candidateGrid = null;
-                        candidateRepeats = 0;
-                        OverlayService.clearArrowsOnly();
-                        panelEval("");
-                        panelStatus(observedStm == null
-                                ? "Re-synced · turn unknown"
-                                : "Re-synced · checking position");
-                        if (observedStm != null && observedStm == userSide) {
-                            queryEngineAndRender(board, bmp);
-                        }
-                    } else {
-                        panelStatus("Position unclear · " + m.changeCount + " changed");
-                    }
+                    OverlayService.clearArrowsOnly();
+                    currentPvs.clear();
+                    currentArrows.clear();
+                    panelEval("");
+                    panelStatus("Position change could not be verified · no engine advice");
                 } else {
-                    panelStatus("Unclear change · " + m.changeCount + " sq");
+                    panelStatus("Unverified move · checking stability");
                 }
                 return;
             }
 
-            FenBuilder.Validation v = FenBuilder.validate(
-                    activeBottomSide() == Side.BLACK ? FenBuilder.flip(grid) : grid);
+            Side nextSide = m.mover == Side.WHITE ? Side.BLACK : Side.WHITE;
+            char[][] standardGrid = activeBottomSide() == Side.BLACK
+                    ? FenBuilder.flip(grid) : grid;
+            FenBuilder.Validation v = PositionLegality.validate(standardGrid, nextSide);
             if (!v.ok) {
-                panelStatus("Position invalid (" + v.reason + ") · keeping previous");
+                OverlayService.clearArrowsOnly();
+                currentPvs.clear();
+                currentArrows.clear();
+                panelEval("");
+                panelStatus("Illegal or inconsistent position (" + v.reason + ")");
                 return;
             }
 
             fenMetadata.recordMove(confirmedGrid, grid, activeBottomSide(), m.mover, m.kind);
             confirmedGrid = grid;
             classifier.commitConfirmed(confirmedGrid, bmp, board);
-            observedStm = m.mover == Side.WHITE ? Side.BLACK : Side.WHITE;
+            observedStm = nextSide;
             candidateGrid = null;
             candidateRepeats = 0;
 
@@ -463,6 +530,16 @@ public class ScreenCaptureService extends Service {
 
         if (pos == null) {
             panelStatus("Vision uncertain · keeping last valid position");
+            return;
+        }
+
+        char[][] standardPosition = pos.bottomSide == Side.BLACK
+                ? FenBuilder.flip(pos.grid) : pos.grid;
+        FenBuilder.Validation positionValidation = pos.sideToMove == null
+                ? FenBuilder.validate(standardPosition)
+                : PositionLegality.validate(standardPosition, pos.sideToMove);
+        if (!positionValidation.ok) {
+            panelStatus("Vision position rejected (" + positionValidation.reason + ")");
             return;
         }
 
@@ -530,10 +607,29 @@ public class ScreenCaptureService extends Service {
             return;
         }
 
-        MoveAnalyzer.Result move = MoveAnalyzer.analyze(confirmedGrid, pos.grid);
-        observedStm = move.mover != null
-                ? (move.mover == Side.WHITE ? Side.BLACK : Side.WHITE)
-                : (pos.sideToMove != null ? pos.sideToMove : turnHint);
+        MoveAnalyzer.Result move = MoveAnalyzer.analyze(
+                confirmedGrid, pos.grid, remoteBottomSide,
+                fenMetadata.castlingRights(), fenMetadata.enPassantTarget());
+        Side nextTurn;
+        if (pos.bottomSide != remoteBottomSide) {
+            nextTurn = pos.sideToMove != null ? pos.sideToMove : turnHint;
+        } else if (move.mover != null) {
+            nextTurn = move.mover == Side.WHITE ? Side.BLACK : Side.WHITE;
+        } else {
+            nextTurn = pos.sideToMove != null ? pos.sideToMove : turnHint;
+        }
+
+        char[][] standardPosition = pos.bottomSide == Side.BLACK
+                ? FenBuilder.flip(pos.grid) : pos.grid;
+        FenBuilder.Validation validation = nextTurn == null
+                ? FenBuilder.validate(standardPosition)
+                : PositionLegality.validate(standardPosition, nextTurn);
+        if (!validation.ok) {
+            panelStatus("Vision position rejected (" + validation.reason + ")");
+            return;
+        }
+
+        observedStm = nextTurn;
         confirmedGrid = pos.grid;
         remoteBottomSide = pos.bottomSide;
         remoteBoardHash = hash;
@@ -557,12 +653,6 @@ public class ScreenCaptureService extends Service {
     }
 
     private Side activeBottomSide(){return remoteVisionMode?remoteBottomSide:(classifier.isTrained()?classifier.bootstrapSide():Side.WHITE);}
-    private char[][] forceValidGrid(char[][] grid) {
-        FenBuilder.Validation v = FenBuilder.validate(
-                activeBottomSide() == Side.BLACK ? FenBuilder.flip(grid) : grid);
-        return v.ok ? grid : null;
-    }
-
     private void queryEngineAndRender(BoardDetector.Board board, Bitmap currentBitmap) {
         if (confirmedGrid == null) return;
 
@@ -577,9 +667,9 @@ public class ScreenCaptureService extends Service {
             return;
         }
 
-        FenBuilder.Validation validation = FenBuilder.validate(
-                activeBottomSide() == Side.BLACK
-                        ? FenBuilder.flip(confirmedGrid) : confirmedGrid);
+        char[][] normalizedPosition = activeBottomSide() == Side.BLACK
+                ? FenBuilder.flip(confirmedGrid) : confirmedGrid;
+        FenBuilder.Validation validation = PositionLegality.validate(normalizedPosition, observedStm);
         if (!validation.ok) {
             OverlayService.clearArrowsOnly();
             currentArrows.clear();
@@ -710,39 +800,6 @@ public class ScreenCaptureService extends Service {
         return out;
     }
 
-    private char[][] repairWithMoveLogic(char[][] prev, char[][] curr) {
-        if (prev == null || curr == null) return curr;
-        char emptiedPiece = 0;
-        int emptiedCount = 0, filledCount = 0;
-        int[] filledPos = null;
-        for (int r = 0; r < 8; r++) {
-            for (int f = 0; f < 8; f++) {
-                char p = prev[r][f] == 0 ? '.' : prev[r][f];
-                char c = curr[r][f] == 0 ? '.' : curr[r][f];
-                if (p == c) continue;
-                if (p != '.' && c == '.') {
-                    if (emptiedCount == 0) emptiedPiece = p;
-                    emptiedCount++;
-                } else if (p == '.' && c != '.') {
-                    filledCount++;
-                    filledPos = new int[]{r, f};
-                }
-            }
-        }
-        if (emptiedCount == 1 && filledCount == 1 && filledPos != null) {
-            char arrived = curr[filledPos[0]][filledPos[1]];
-            if (Character.isUpperCase(arrived) == Character.isUpperCase(emptiedPiece)
-                    && arrived != emptiedPiece) {
-                boolean isPromotion = Character.toLowerCase(emptiedPiece) == 'p'
-                        && (filledPos[0] == 0 || filledPos[0] == 7);
-                if (!isPromotion) {
-                    curr[filledPos[0]][filledPos[1]] = emptiedPiece;
-                }
-            }
-        }
-        return curr;
-    }
-
     private String fenOf(char[][] grid) {
         if (grid == null) return "";
         if (observedStm == null) return "";
@@ -826,6 +883,69 @@ public class ScreenCaptureService extends Service {
                 "OpenChepsVD", captureW, captureH, density,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.getSurface(), null, worker);
+        if (virtualDisplay == null) {
+            reader.close();
+            reader = null;
+            throw new IllegalStateException("Android did not create the screen capture display.");
+        }
+
+        displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (displayManager != null) displayManager.registerDisplayListener(displayListener, worker);
+    }
+
+    private void refreshCaptureMetrics() {
+        if (serviceDestroyed || virtualDisplay == null) return;
+        DisplayMetrics metrics = new DisplayMetrics();
+        ((WindowManager) getSystemService(WINDOW_SERVICE))
+                .getDefaultDisplay().getRealMetrics(metrics);
+        density = metrics.densityDpi;
+        resizeCapture(metrics.widthPixels, metrics.heightPixels);
+    }
+
+    private void resizeCapture(int newScreenWidth, int newScreenHeight) {
+        if (newScreenWidth <= 0 || newScreenHeight <= 0
+                || virtualDisplay == null || projection == null) return;
+
+        float scale = Math.min(1f, 800f / Math.max(newScreenWidth, newScreenHeight));
+        int newCaptureWidth = Math.max(1, Math.round(newScreenWidth * scale));
+        int newCaptureHeight = Math.max(1, Math.round(newScreenHeight * scale));
+        if (newCaptureWidth == captureW && newCaptureHeight == captureH) {
+            screenW = newScreenWidth;
+            screenH = newScreenHeight;
+            capToScreenX = (float) screenW / captureW;
+            capToScreenY = (float) screenH / captureH;
+            return;
+        }
+
+        ImageReader replacement = ImageReader.newInstance(
+                newCaptureWidth, newCaptureHeight, PixelFormat.RGBA_8888, 4);
+        ImageReader oldReader = reader;
+        try {
+            virtualDisplay.resize(newCaptureWidth, newCaptureHeight, density);
+            virtualDisplay.setSurface(replacement.getSurface());
+            reader = replacement;
+            screenW = newScreenWidth;
+            screenH = newScreenHeight;
+            captureW = newCaptureWidth;
+            captureH = newCaptureHeight;
+            capToScreenX = (float) screenW / captureW;
+            capToScreenY = (float) screenH / captureH;
+            if (oldReader != null) oldReader.close();
+            if (OverlayService.panel() != null) {
+                OverlayService.panel().placeBottomLeft(screenW, screenH);
+            }
+            Log.i(TAG, "capture resized · screen=" + screenW + "x" + screenH
+                    + " capture=" + captureW + "x" + captureH);
+        } catch (Exception e) {
+            try {
+                virtualDisplay.setSurface(oldReader == null ? null : oldReader.getSurface());
+                virtualDisplay.resize(captureW, captureH, density);
+            } catch (Exception rollbackError) {
+                Log.w(TAG, "capture resize rollback failed", rollbackError);
+            }
+            replacement.close();
+            Log.w(TAG, "capture resize failed", e);
+        }
     }
 
     private Bitmap imageToBitmap(Image image) {
@@ -877,7 +997,13 @@ public class ScreenCaptureService extends Service {
     }
 
     @Override public void onDestroy() {
+        serviceDestroyed = true;
         if (worker != null) worker.removeCallbacksAndMessages(null);
+        if (displayManager != null) {
+            try { displayManager.unregisterDisplayListener(displayListener); }
+            catch (Exception ignored) {}
+            displayManager = null;
+        }
         try { if (engine != null) engine.stop(); } catch (Exception ignored) {}
         if (virtualDisplay != null) virtualDisplay.release();
         if (reader != null) reader.close();

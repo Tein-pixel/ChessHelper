@@ -78,7 +78,7 @@ public class AiSettingsActivity extends AppCompatActivity {
         setContentView(scroll);
 
         root.addView(text("Vision models", 25, Color.WHITE, true));
-        root.addView(text("Image-input models · free tiers", 12, 0xFF9BA3AD, false),
+        root.addView(text("Image-input providers · pricing varies", 12, 0xFF9BA3AD, false),
                 margin(0, 3, 0, 14));
 
         sectionTitle(root, "GEMINI");

@@ -28,8 +28,6 @@ public class PieceClassifier {
     private float occupiedEdgeMin;
     private float pieceColorThreshold;
     private float frameChangeThreshold;
-    private float whitePieceLumAvg;
-    private float blackPieceLumAvg;
     private boolean trained;
     private Side bootstrapSide;
 
@@ -37,7 +35,13 @@ public class PieceClassifier {
     public Side bootstrapSide() { return bootstrapSide; }
 
     public synchronized boolean tryBootstrap(Bitmap bmp, BoardDetector.Board board) {
-        if (board == null) return false;
+        return tryBootstrap(bmp, board, Side.WHITE);
+    }
+
+    /** The selected playing side is the board's bottom side; do not infer it from theme brightness. */
+    public synchronized boolean tryBootstrap(Bitmap bmp, BoardDetector.Board board,
+                                              Side expectedBottomSide) {
+        if (board == null || expectedBottomSide == null) return false;
         SquareSampler.Sample[] samples = sampleAll(bmp, board);
         if (samples == null) return false;
 
@@ -70,39 +74,14 @@ public class PieceClassifier {
         occupiedEdgeMin = minOccupiedEdge;
         pieceColorThreshold = (maxEmptyEdge + minOccupiedEdge) * 0.5f;
 
-        float topLumSum = 0, botLumSum = 0;
-        int topN = 0, botN = 0;
-        for (int f = 0; f < 8; f++) {
-            for (int r : new int[]{0, 1}) {
-                topLumSum += samples[r * 8 + f].meanLum;
-                topN++;
-            }
-            for (int r : new int[]{6, 7}) {
-                botLumSum += samples[r * 8 + f].meanLum;
-                botN++;
-            }
-        }
-        if (topN == 0 || botN == 0) return false;
-        float topAvg = topLumSum / topN;
-        float botAvg = botLumSum / botN;
-        Side side = botAvg > topAvg ? Side.WHITE : Side.BLACK;
+        // Board orientation is taken from the user's explicit side selection.
+        // Theme-dependent luminance is not a reliable way to infer piece colour.
+        Side side = expectedBottomSide;
 
         char[] map = side == Side.WHITE ? START_WHITE_POV : flipLabels(START_WHITE_POV);
         templates = samples;
         labels = map;
         bootstrapSide = side;
-
-        float whiteSum = 0; int whiteN = 0;
-        float blackSum = 0; int blackN = 0;
-        for (int i = 0; i < 64; i++) {
-            char c = labels[i];
-            if (c == '.') continue;
-            float lum = samples[i].meanLum;
-            if (Character.isUpperCase(c)) { whiteSum += lum; whiteN++; }
-            else                          { blackSum += lum; blackN++; }
-        }
-        whitePieceLumAvg = whiteN > 0 ? whiteSum / whiteN : 0.7f;
-        blackPieceLumAvg = blackN > 0 ? blackSum / blackN : 0.3f;
 
         previousFrame = samples;
         previousLabels = new char[64];
@@ -146,7 +125,9 @@ public class PieceClassifier {
                         continue;
                     }
                 }
-                grid[r][f] = classifyOne(samples[idx], r, f);
+                char detected = classifyOne(samples[idx], r, f);
+                if (detected == 0) return null;
+                grid[r][f] = detected;
             }
         }
         return grid;
@@ -187,26 +168,59 @@ public class PieceClassifier {
         return o;
     }
 
-    private char classifyOne(SquareSampler.Sample s, int r, int f) {
-        if (s.edgeEnergy < pieceColorThreshold) return '.';
+    private char classifyOne(SquareSampler.Sample sample, int row, int file) {
+        if (sample.edgeEnergy < pieceColorThreshold) return '.';
 
-        float distWhite = Math.abs(s.meanLum - whitePieceLumAvg);
-        float distBlack = Math.abs(s.meanLum - blackPieceLumAvg);
-        boolean isWhitePiece = distWhite < distBlack;
+        boolean lightSquare = ((row + file) & 1) == 0;
+        char[] pieceClasses = {'P','p','N','n','B','b','R','r','Q','q','K','k'};
+        float[] bestByClass = new float[pieceClasses.length];
+        java.util.Arrays.fill(bestByClass, Float.MAX_VALUE);
 
-        boolean light = ((r + f) & 1) == 0;
-        float best = Float.MAX_VALUE;
-        char bestC = isWhitePiece ? 'P' : 'p';
+        // Compare both colours and rank candidate piece classes, not individual
+        // duplicate templates. This avoids brightness assumptions and lets the
+        // scanner abstain when two distinct piece classes look nearly identical.
         for (int i = 0; i < templates.length; i++) {
-            char tc = labels[i];
-            if (tc == '.') continue;
-            if (Character.isUpperCase(tc) != isWhitePiece) continue;
-            boolean tplLight = (((i / 8) + (i % 8)) & 1) == 0;
-            if (tplLight != light) continue;
-            float d = SquareSampler.lumDistance(s.feature, templates[i].feature);
-            if (d < best) { best = d; bestC = tc; }
+            char templatePiece = labels[i];
+            if (templatePiece == '.') continue;
+            boolean templateLight = (((i / 8) + (i % 8)) & 1) == 0;
+            if (templateLight != lightSquare) continue;
+
+            int classIndex = classIndex(templatePiece, pieceClasses);
+            if (classIndex < 0) continue;
+            float distance = SquareSampler.lumDistance(
+                    sample.feature, templates[i].feature);
+            if (distance < bestByClass[classIndex]) {
+                bestByClass[classIndex] = distance;
+            }
         }
-        return bestC;
+
+        int bestIndex = -1;
+        float best = Float.MAX_VALUE;
+        float second = Float.MAX_VALUE;
+        for (int i = 0; i < bestByClass.length; i++) {
+            float value = bestByClass[i];
+            if (value < best) {
+                second = best;
+                best = value;
+                bestIndex = i;
+            } else if (value < second) {
+                second = value;
+            }
+        }
+        if (bestIndex < 0) return 0;
+
+        // Ambiguous shape/colour matches are not silently converted to a pawn.
+        // A small relative margin is deliberately conservative on unfamiliar themes.
+        float requiredMargin = Math.max(1.0f, best * 0.06f);
+        if (second < Float.MAX_VALUE && second - best <= requiredMargin) return 0;
+        return pieceClasses[bestIndex];
+    }
+
+    private int classIndex(char piece, char[] classes) {
+        for (int i = 0; i < classes.length; i++) {
+            if (classes[i] == piece) return i;
+        }
+        return -1;
     }
 
     public synchronized void reset() {

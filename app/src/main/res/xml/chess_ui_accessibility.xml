@@ -4,5 +4,4 @@
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewTextChanged|typeViewSelected"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="350"
-    android:packageNames="com.chess"
     android:canRetrieveWindowContent="true" />

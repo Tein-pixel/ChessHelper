@@ -9,6 +9,7 @@ public final class ChessUiState {
     private static final String PREFS = "chesshelper_ui_state";
     private static final String KEY_STATUS = "status";
     private static final String KEY_UPDATED = "updated_at";
+    private static final String KEY_CHESS_COM_FOREGROUND = "chess_com_foreground";
     private static final long FRESH_FOR_MS = 4500L;
 
     private ChessUiState() {}
@@ -32,6 +33,28 @@ public final class ChessUiState {
             return "UNKNOWN";
         }
         return prefs.getString(KEY_STATUS, "UNKNOWN");
+    }
+
+    /** Tracks only whether Chess.com is foreground; no other package names are persisted. */
+    public static void setChessComForeground(Context context, boolean foreground) {
+        if (context == null) return;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_CHESS_COM_FOREGROUND, foreground).apply();
+    }
+
+    public static boolean isChessComForeground(Context context) {
+        return context != null && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_CHESS_COM_FOREGROUND, false);
+    }
+
+    /** Clears Chess.com turn hints after leaving the app. */
+    public static void clearChessComState(Context context) {
+        if (context == null) return;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_CHESS_COM_FOREGROUND, false)
+                .putString(KEY_STATUS, "UNKNOWN")
+                .putLong(KEY_UPDATED, 0L)
+                .apply();
     }
 
     /** Returns a turn hint only while it is recent. Null means no reliable hint. */
