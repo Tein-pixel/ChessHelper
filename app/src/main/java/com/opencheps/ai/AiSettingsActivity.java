@@ -263,7 +263,7 @@ public class AiSettingsActivity extends AppCompatActivity {
     private Button button(String label, boolean primary) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextAllCaps(false);
+        button.setAllCaps(false);
         button.setTextSize(13);
         button.setTypeface(null, 1);
         button.setTextColor(primary ? 0xFF101418 : 0xFFE0E4E8);
