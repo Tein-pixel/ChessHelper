@@ -11,27 +11,68 @@ public class FenBuilder {
     }
 
     public static String build(char[][] grid, Side bootstrapSide, Side stm) {
+        return build(grid, bootstrapSide, stm, "-", "-", 0, 1);
+    }
+
+    /**
+     * Builds a FEN with tracked game metadata. For imported mid-game positions,
+     * pass conservative metadata because castling and en-passant history cannot
+     * be recovered reliably from a single screenshot.
+     */
+    public static String build(char[][] grid, Side bootstrapSide, Side stm,
+                               String castlingRights, String enPassant,
+                               int halfmoveClock, int fullmoveNumber) {
+        if (grid == null || stm == null) return null;
         char[][] g = bootstrapSide == Side.BLACK ? flip(grid) : grid;
 
-        Validation v = validate(g);
-        if (!v.ok) return null;
+        Validation validation = validate(g);
+        if (!validation.ok) return null;
 
-        StringBuilder sb = new StringBuilder();
-        for (int r = 0; r < 8; r++) {
-            int run = 0;
-            for (int f = 0; f < 8; f++) {
-                char c = g[r][f];
-                if (c == '.' || c == 0) { run++; continue; }
-                if (run > 0) { sb.append(run); run = 0; }
-                sb.append(c);
+        StringBuilder board = new StringBuilder();
+        for (int row = 0; row < 8; row++) {
+            int emptyRun = 0;
+            for (int file = 0; file < 8; file++) {
+                char piece = g[row][file];
+                if (piece == '.' || piece == 0) {
+                    emptyRun++;
+                    continue;
+                }
+                if (emptyRun > 0) {
+                    board.append(emptyRun);
+                    emptyRun = 0;
+                }
+                board.append(piece);
             }
-            if (run > 0) sb.append(run);
-            if (r < 7) sb.append('/');
+            if (emptyRun > 0) board.append(emptyRun);
+            if (row < 7) board.append('/');
         }
-        return sb.toString() + " " + (stm == Side.WHITE ? "w" : "b") + " - - 0 1";
+
+        String rights = "-";
+        if (castlingRights != null && (castlingRights.equals("-")
+                || (!castlingRights.isEmpty()
+                && castlingRights.matches("K?Q?k?q?")))) {
+            rights = castlingRights;
+        }
+        String ep = "-";
+        if (enPassant != null && (enPassant.equals("-")
+                || enPassant.matches("[a-h][36]"))) {
+            ep = enPassant;
+        }
+
+        return board.toString() + " " + (stm == Side.WHITE ? "w" : "b")
+                + " " + rights + " " + ep + " "
+                + Math.max(0, halfmoveClock) + " " + Math.max(1, fullmoveNumber);
     }
 
     public static Validation validate(char[][] g) {
+        if (g == null || g.length != 8) {
+            return new Validation(false, "board must have 8 ranks");
+        }
+        for (char[] row : g) {
+            if (row == null || row.length != 8) {
+                return new Validation(false, "rank must have 8 squares");
+            }
+        }
         int wK = 0, bK = 0, wP = 0, bP = 0;
         int wN = 0, bN = 0, wB = 0, bB = 0, wR = 0, bR = 0, wQ = 0, bQ = 0;
         for (int r = 0; r < 8; r++) {
