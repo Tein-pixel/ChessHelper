@@ -16,16 +16,17 @@ import com.opencheps.R;
 import com.opencheps.util.Side;
 
 public class FloatingPanel {
-
-    private final Context ctx;
-    private final WindowManager wm;
+    private final Context context;
+    private final WindowManager windowManager;
     private View root;
-    private WindowManager.LayoutParams lp;
-    private TextView statusTv, evalTv, sideWhiteTv, sideBlackTv;
-    private ImageButton toggleBtn;
-    private boolean paused = false;
+    private WindowManager.LayoutParams layout;
+    private TextView statusText;
+    private TextView evalText;
+    private TextView whiteSide;
+    private TextView blackSide;
+    private ImageButton playPauseButton;
+    private boolean paused = true;
     private Side userSide = Side.WHITE;
-    private int screenW, screenH;
 
     public interface Listener {
         void onPauseToggle(boolean paused);
@@ -33,75 +34,94 @@ public class FloatingPanel {
         void onRecalibrate();
         void onSideChange(Side newSide);
     }
+
     private Listener listener;
 
-    public FloatingPanel(Context ctx) {
-        this.ctx = ctx;
-        this.wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+    public FloatingPanel(Context context) {
+        this.context = context;
+        this.windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
     }
 
-    public void setListener(Listener l) { this.listener = l; }
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     public void attach() {
         if (root != null) return;
-        root = LayoutInflater.from(ctx).inflate(R.layout.floating_panel, null);
-        root.setAlpha(0f); root.setScaleX(0.94f); root.setScaleY(0.94f);
-        statusTv    = root.findViewById(R.id.panelStatus);
-        evalTv      = root.findViewById(R.id.panelEval);
-        sideWhiteTv = root.findViewById(R.id.sideWhite);
-        sideBlackTv = root.findViewById(R.id.sideBlack);
-        toggleBtn   = root.findViewById(R.id.panelToggle);
-        ImageButton stopBtn  = root.findViewById(R.id.panelStop);
-        ImageButton recalBtn = root.findViewById(R.id.panelRecal);
 
-        toggleBtn.setOnClickListener(v -> {
+        root = LayoutInflater.from(context).inflate(R.layout.floating_panel, null);
+        statusText = root.findViewById(R.id.panelStatus);
+        evalText = root.findViewById(R.id.panelEval);
+        whiteSide = root.findViewById(R.id.sideWhite);
+        blackSide = root.findViewById(R.id.sideBlack);
+        playPauseButton = root.findViewById(R.id.panelToggle);
+        ImageButton stopButton = root.findViewById(R.id.panelStop);
+        ImageButton recalibrateButton = root.findViewById(R.id.panelRecal);
+
+        playPauseButton.setImageResource(android.R.drawable.ic_media_play);
+        playPauseButton.setOnClickListener(v -> {
             paused = !paused;
-            toggleBtn.setImageResource(paused
-                    ? android.R.drawable.ic_media_play
-                    : android.R.drawable.ic_media_pause);
+            updatePlayPauseIcon();
             if (listener != null) listener.onPauseToggle(paused);
         });
-        stopBtn.setOnClickListener(v -> {
+        stopButton.setOnClickListener(v -> {
             if (listener != null) listener.onStop();
         });
-        recalBtn.setOnClickListener(v -> {
+        recalibrateButton.setOnClickListener(v -> {
             if (listener != null) listener.onRecalibrate();
         });
-        sideWhiteTv.setOnClickListener(v -> chooseSide(Side.WHITE));
-        sideBlackTv.setOnClickListener(v -> chooseSide(Side.BLACK));
+
+        whiteSide.setOnClickListener(v -> chooseSide(Side.WHITE));
+        blackSide.setOnClickListener(v -> chooseSide(Side.BLACK));
 
         int type = Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
-        lp = new WindowManager.LayoutParams(
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (Build.VERSION.SDK_INT >= 31) {
+            flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+        }
+
+        layout = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = 16;
-        lp.y = 80;
+                type, flags, PixelFormat.TRANSLUCENT);
+        layout.gravity = Gravity.TOP | Gravity.START;
+        layout.x = dp(12);
+        layout.y = dp(88);
+        if (Build.VERSION.SDK_INT >= 31) {
+            layout.setBlurBehindRadius(dp(24));
+        }
 
         root.setOnTouchListener(new View.OnTouchListener() {
-            float dx, dy; int sx, sy; boolean dragging;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
+            float downX;
+            float downY;
+            int startX;
+            int startY;
+            boolean dragging;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        dx = e.getRawX(); dy = e.getRawY();
-                        sx = lp.x; sy = lp.y;
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        startX = layout.x;
+                        startY = layout.y;
                         dragging = false;
                         return false;
                     case MotionEvent.ACTION_MOVE:
-                        float dist = (float) Math.hypot(e.getRawX() - dx, e.getRawY() - dy);
-                        if (dist > 16) {
+                        float dx = event.getRawX() - downX;
+                        float dy = event.getRawY() - downY;
+                        if (Math.hypot(dx, dy) > dp(8)) {
                             dragging = true;
-                            lp.x = sx + (int) (e.getRawX() - dx);
-                            lp.y = sy + (int) (e.getRawY() - dy);
-                            try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+                            layout.x = startX + (int) dx;
+                            layout.y = startY + (int) dy;
+                            try {
+                                windowManager.updateViewLayout(root, layout);
+                            } catch (Exception ignored) {}
                             return true;
                         }
                         return false;
@@ -114,66 +134,96 @@ public class FloatingPanel {
             }
         });
 
-        try { wm.addView(root, lp); root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).start(); } catch (Exception ignored) {}
-        renderSideToggle();
+        try {
+            windowManager.addView(root, layout);
+            root.setAlpha(0f);
+            root.setScaleX(0.97f);
+            root.setScaleY(0.97f);
+            root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L).start();
+        } catch (Exception ignored) {}
+
+        updateSideButtons();
+        updatePlayPauseIcon();
+        setStatus("Ready · tap play to scan");
     }
 
-    private void chooseSide(Side s) {
-        if (s == userSide) return;
-        userSide = s;
-        renderSideToggle();
-        if (listener != null) listener.onSideChange(s);
+    private void chooseSide(Side side) {
+        if (side == userSide) return;
+        userSide = side;
+        updateSideButtons();
+        if (listener != null) listener.onSideChange(side);
     }
 
-    private void renderSideToggle() {
-        if (sideWhiteTv == null || sideBlackTv == null) return;
-        sideWhiteTv.post(() -> {
-            if (userSide == Side.WHITE) {
-                sideWhiteTv.setBackgroundResource(R.drawable.pill_white);
-                sideWhiteTv.setTextColor(0xFF000000);
-                sideBlackTv.setBackgroundResource(R.drawable.pill_unselected);
-                sideBlackTv.setTextColor(0xFFCCCCCC);
-            } else {
-                sideBlackTv.setBackgroundResource(R.drawable.pill_black);
-                sideBlackTv.setTextColor(0xFFFFFFFF);
-                sideWhiteTv.setBackgroundResource(R.drawable.pill_unselected);
-                sideWhiteTv.setTextColor(0xFFCCCCCC);
-            }
+    private void updateSideButtons() {
+        if (whiteSide == null || blackSide == null) return;
+        whiteSide.post(() -> {
+            boolean white = userSide == Side.WHITE;
+            whiteSide.setBackgroundResource(white
+                    ? R.drawable.side_pill_selected : R.drawable.side_pill);
+            blackSide.setBackgroundResource(!white
+                    ? R.drawable.side_pill_selected : R.drawable.side_pill);
+            whiteSide.setTextColor(white ? 0xFFE8ECE8 : 0xFF9AA2A9);
+            blackSide.setTextColor(!white ? 0xFFE8ECE8 : 0xFF9AA2A9);
         });
     }
 
-    public void setUserSide(Side s) {
-        userSide = s;
-        renderSideToggle();
+    private void updatePlayPauseIcon() {
+        if (playPauseButton == null) return;
+        playPauseButton.setImageResource(paused
+                ? android.R.drawable.ic_media_play
+                : android.R.drawable.ic_media_pause);
+        playPauseButton.setContentDescription(paused ? "Start scan" : "Pause scan");
+    }
+
+    public void setUserSide(Side side) {
+        userSide = side;
+        updateSideButtons();
+    }
+
+    public void setPaused(boolean value) {
+        paused = value;
+        updatePlayPauseIcon();
     }
 
     public void placeBottomLeft(int screenWidth, int screenHeight) {
-        this.screenW = screenWidth;
-        this.screenH = screenHeight;
-        if (root == null || lp == null) return;
+        if (root == null || layout == null) return;
         root.post(() -> {
-            int h = root.getHeight();
-            if (h <= 0) h = 180;
-            lp.x = 16;
-            lp.y = Math.max(40, screenHeight - h - 200);
-            try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+            int height = root.getHeight();
+            if (height <= 0) height = dp(64);
+            layout.x = dp(12);
+            layout.y = Math.max(dp(40), screenHeight - height - dp(150));
+            try {
+                windowManager.updateViewLayout(root, layout);
+            } catch (Exception ignored) {}
         });
     }
 
-    public boolean isPaused() { return paused; }
-
-    public void setStatus(String s) {
-        if (statusTv != null) statusTv.post(() -> statusTv.setText(s));
+    public boolean isPaused() {
+        return paused;
     }
 
-    public void setEval(String s) {
-        if (evalTv != null) evalTv.post(() -> evalTv.setText(s == null ? "" : s));
+    public void setStatus(String value) {
+        if (statusText != null) {
+            statusText.post(() -> statusText.setText(value == null ? "" : value));
+        }
+    }
+
+    public void setEval(String value) {
+        if (evalText != null) {
+            evalText.post(() -> evalText.setText(value == null ? "" : value));
+        }
     }
 
     public void detach() {
         if (root != null) {
-            try { wm.removeView(root); } catch (Exception ignored) {}
+            try {
+                windowManager.removeView(root);
+            } catch (Exception ignored) {}
             root = null;
         }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 }

@@ -1,28 +1,34 @@
 # ChessHelper
 
-Android floating chess assistant for practice, puzzles and games against bots.
+Android chess-position assistant with on-device board detection and Stockfish analysis. Intended for practice, puzzles and games against bots.
 
-## Current MVP
+## Current build
 
-- Android MediaProjection capture with a foreground service.
-- Automatic square-board localization and local piece-template classification.
-- Vision API fallback after a stable board change: Gemini model sequence, then OpenAI, Groq and OpenRouter.
-- API keys encrypted with Android Keystore.
-- Stockfish UCI engine and move arrows in a draggable floating panel.
-- ARM64 and ARMv7 Android build workflow.
+- Android screen capture is connected first; scanning stays idle until **Play** is pressed on the floating panel.
+- Local board detection and piece-template recognition.
+- Optional vision fallback after a stable board change.
+- Gemini is restricted to **Gemini 3.5 Flash** and **Gemini 3.5 Flash-Lite**.
+- Groq vision uses Qwen 3.8 27B.
+- OpenRouter can refresh its live catalog and show only free variants with image input.
+- API keys are encrypted on-device with Android Keystore.
+- Stockfish UCI analysis and thin board-aligned move arrows.
+- Compact charcoal/black-gray UI and translucent floating controls.
 
 ## Setup
 
-1. Open in Android Studio or download GitHub Actions APK artifacts.
-2. Grant Display over other apps.
-3. Configure one or more Vision API keys in AI vision providers & API keys.
-4. Start from the standard board position where possible, select your side and approve screen capture.
-5. ChessHelper tracks stable screen changes and analyzes confirmed positions locally.
+1. Allow the floating overlay.
+2. Configure one or more vision providers and choose the model in **Vision Models**.
+3. Choose White or Black and press **Connect screen**.
+4. Accept Android's screen-capture prompt.
+5. The floating panel appears in Ready state. Press its **Play** control when you are ready to scan.
+6. Tap Pause to stop reading the board, or Stop to end the session.
 
-Vision is a fallback, not a continuous stream. For best local recognition, calibrate from the standard starting position. For arbitrary mid-game positions, vision may recognize piece placement but cannot reliably reconstruct all FEN metadata such as castling rights or en-passant state.
+The OpenRouter catalog refresh filters for image input, zero prompt/completion pricing, and free model variants. Free endpoints are rate-limited and availability may change.
 
-## Fair play
+## Limitations
 
-Use only for practice, puzzles and games against bots. Do not use engine assistance in live games against people or rated games.
+The local piece classifier is calibrated for standard-start positions and piece themes similar to those used during calibration. The vision fallback recognizes the current piece placement; it cannot reliably infer castling rights, en-passant state, move counters, or side-to-move when the screenshot has no clear indicator. Validate positions on-device before relying on analysis.
 
-See RESEARCH.md, NOTICE.md and LICENSE for research and attribution.
+Use only for practice, puzzles and games against bots. Do not use engine assistance in live games against people or rated matches.
+
+See [RESEARCH.md](RESEARCH.md), [NOTICE.md](NOTICE.md), and [LICENSE](LICENSE).

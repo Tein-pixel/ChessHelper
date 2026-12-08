@@ -13,109 +13,103 @@ import java.util.List;
 
 @SuppressLint("ViewConstructor")
 public class ArrowOverlayView extends View {
-
     public static class Arrow {
         public final float sx, sy, ex, ey;
         public final int color;
         public final float widthPx;
         public final String label;
+
         public Arrow(float sx, float sy, float ex, float ey,
                      int color, float widthPx, String label) {
-            this.sx = sx; this.sy = sy; this.ex = ex; this.ey = ey;
-            this.color = color; this.widthPx = widthPx; this.label = label;
+            this.sx = sx;
+            this.sy = sy;
+            this.ex = ex;
+            this.ey = ey;
+            this.color = color;
+            this.widthPx = widthPx;
+            this.label = label;
         }
     }
 
     private final List<Arrow> arrows = new ArrayList<>();
     private Rect boardBounds;
-    private int boardFrameColor = 0x6600C853;
-    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint head   = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint frame  = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint label  = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint labelBg= new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path  headPath = new Path();
+    private final Paint head = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sourceDot = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path headPath = new Path();
 
-    public ArrowOverlayView(Context ctx) {
-        super(ctx);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeCap(Paint.Cap.ROUND);
+    public ArrowOverlayView(Context context) {
+        super(context);
+        setWillNotDraw(false);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
         shadow.setStyle(Paint.Style.STROKE);
         shadow.setStrokeCap(Paint.Cap.ROUND);
-        shadow.setColor(0x99000000);
+        shadow.setStrokeJoin(Paint.Join.ROUND);
+        shadow.setColor(0x55000000);
         head.setStyle(Paint.Style.FILL);
-        frame.setStyle(Paint.Style.STROKE);
-        frame.setStrokeWidth(5f);
-        label.setColor(0xFFFFFFFF);
-        label.setTextSize(30f);
-        label.setFakeBoldText(true);
-        labelBg.setStyle(Paint.Style.FILL);
-        labelBg.setColor(0xCC000000);
+        sourceDot.setStyle(Paint.Style.FILL);
     }
 
-    public void setArrows(List<Arrow> a) {
+    public void setArrows(List<Arrow> values) {
         arrows.clear();
-        if (a != null) arrows.addAll(a);
-        postInvalidate();
+        if (values != null) arrows.addAll(values);
+        postInvalidateOnAnimation();
     }
 
-    public void setBoardBounds(Rect r) {
-        boardBounds = r;
-        postInvalidate();
+    public void setBoardBounds(Rect bounds) {
+        boardBounds = bounds == null ? null : new Rect(bounds);
+        postInvalidateOnAnimation();
     }
 
-    public void setBoardFrameColor(int c) {
-        boardFrameColor = c;
-        postInvalidate();
+    /** Kept for service compatibility; board frames are intentionally not drawn. */
+    public void setBoardFrameColor(int ignored) {
+        postInvalidateOnAnimation();
     }
 
     public void clearArrowsOnly() {
         arrows.clear();
-        postInvalidate();
+        postInvalidateOnAnimation();
     }
 
     public void clearAll() {
         arrows.clear();
         boardBounds = null;
-        postInvalidate();
+        postInvalidateOnAnimation();
     }
 
-    @Override protected void onDraw(Canvas c) {
-        if (boardBounds != null) {
-            frame.setColor(boardFrameColor);
-            c.drawRect(boardBounds, frame);
-        }
-        for (Arrow a : arrows) {
-            shadow.setStrokeWidth(a.widthPx + 6f);
-            stroke.setStrokeWidth(a.widthPx);
-            stroke.setColor(a.color);
-            head.setColor(a.color);
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        for (Arrow arrow : arrows) {
+            float width = Math.max(2f, arrow.widthPx);
+            double angle = Math.atan2(arrow.ey - arrow.sy, arrow.ex - arrow.sx);
 
-            c.drawLine(a.sx, a.sy, a.ex, a.ey, shadow);
-            c.drawLine(a.sx, a.sy, a.ex, a.ey, stroke);
+            shadow.setStrokeWidth(width + 2.2f);
+            line.setStrokeWidth(width);
+            line.setColor(arrow.color);
+            head.setColor(arrow.color);
+            sourceDot.setColor(arrow.color);
 
-            double ang = Math.atan2(a.ey - a.sy, a.ex - a.sx);
-            float headLen = a.widthPx * 2.6f;
-            float wing = (float) (Math.PI / 7);
-            float lx = a.ex - (float) (Math.cos(ang - wing) * headLen);
-            float ly = a.ey - (float) (Math.sin(ang - wing) * headLen);
-            float rx = a.ex - (float) (Math.cos(ang + wing) * headLen);
-            float ry = a.ey - (float) (Math.sin(ang + wing) * headLen);
+            canvas.drawLine(arrow.sx, arrow.sy, arrow.ex, arrow.ey, shadow);
+            canvas.drawLine(arrow.sx, arrow.sy, arrow.ex, arrow.ey, line);
+
+            float headLength = Math.max(7f, width * 2.8f);
+            float wingAngle = (float) (Math.PI / 6.5d);
+            float leftX = arrow.ex - (float) (Math.cos(angle - wingAngle) * headLength);
+            float leftY = arrow.ey - (float) (Math.sin(angle - wingAngle) * headLength);
+            float rightX = arrow.ex - (float) (Math.cos(angle + wingAngle) * headLength);
+            float rightY = arrow.ey - (float) (Math.sin(angle + wingAngle) * headLength);
+
             headPath.reset();
-            headPath.moveTo(a.ex, a.ey);
-            headPath.lineTo(lx, ly);
-            headPath.lineTo(rx, ry);
+            headPath.moveTo(arrow.ex, arrow.ey);
+            headPath.lineTo(leftX, leftY);
+            headPath.lineTo(rightX, rightY);
             headPath.close();
-            c.drawPath(headPath, head);
+            canvas.drawPath(headPath, head);
 
-            if (a.label != null) {
-                float tx = (a.sx + a.ex) / 2f;
-                float ty = (a.sy + a.ey) / 2f;
-                float w = label.measureText(a.label) + 18f;
-                c.drawRoundRect(tx - w / 2, ty - 24, tx + w / 2, ty + 14, 10f, 10f, labelBg);
-                c.drawText(a.label, tx - (w - 18f) / 2f, ty + 8f, label);
-            }
+            canvas.drawCircle(arrow.sx, arrow.sy, Math.max(2.8f, width * 0.72f), sourceDot);
         }
     }
 }

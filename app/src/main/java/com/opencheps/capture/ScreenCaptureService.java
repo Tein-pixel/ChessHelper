@@ -56,8 +56,9 @@ public class ScreenCaptureService extends Service {
     public static final String EXTRA_USER_SIDE   = "user_side";
     public static final String ACTION_STOP       = "com.opencheps.STOP";
 
-    private static final int[]   ARROW_COLORS = { 0xFF00C853, 0xFFFFB300, 0xFF29B6F6 };
-    private static final float[] ARROW_WIDTHS = { 18f, 13f, 10f };
+    private static final int[] ARROW_COLORS = {
+            0xE4C6D2C9, 0x9BB8C1B9, 0x789CA6AE
+    };
     private static final long    SAMPLE_PERIOD_MS = 500;
     private static final int     LOST_BOARD_THRESHOLD = 8;
 
@@ -80,7 +81,7 @@ public class ScreenCaptureService extends Service {
     private int screenW, screenH;
     private float capToScreenX = 1f, capToScreenY = 1f;
     private volatile boolean busy = false;
-    private volatile boolean paused = false;
+    private volatile boolean paused = true;
 
     private Side userSide = Side.WHITE;
 
@@ -144,7 +145,7 @@ public class ScreenCaptureService extends Service {
         setupVirtualDisplay();
         wirePanel();
         worker.postDelayed(sampleLoop, 1000);
-        panelStatus("Starting as " + userSide);
+        panelStatus("Connected · tap Play to scan");
         return START_STICKY;
     }
 
@@ -154,6 +155,8 @@ public class ScreenCaptureService extends Service {
             if (p != null) {
                 p.placeBottomLeft(screenW, screenH);
                 p.setUserSide(userSide);
+                p.setPaused(true);
+                p.setStatus("Ready · tap play to scan");
                 p.setListener(new FloatingPanel.Listener() {
                     @Override public void onPauseToggle(boolean isPaused) {
                         paused = isPaused;
@@ -416,7 +419,7 @@ public class ScreenCaptureService extends Service {
     private Side activeBottomSide(){return remoteVisionMode?remoteBottomSide:(classifier.isTrained()?classifier.bootstrapSide():Side.WHITE);}
     private char[][] forceValidGrid(char[][] grid) {
         FenBuilder.Validation v = FenBuilder.validate(
-                classifier.bootstrapSide() == Side.BLACK ? FenBuilder.flip(grid) : grid);
+                activeBottomSide() == Side.BLACK ? FenBuilder.flip(grid) : grid);
         return v.ok ? grid : null;
     }
 
@@ -452,7 +455,7 @@ public class ScreenCaptureService extends Service {
             String evalStr = best.mate
                     ? "M" + Math.abs(plyToMate(best.cp))
                     : String.format("%+.2f", best.cp / 100.0);
-            panelEval("YOU (" + userSide + ") " + formatUci(best.uci) + "  " + evalStr);
+            panelEval(formatUci(best.uci) + "  " + evalStr);
             panelStatus("Your move (" + dt + " ms)");
         } catch (Exception e) {
             Log.w(TAG, "engine query failed", e);
@@ -489,9 +492,10 @@ public class ScreenCaptureService extends Service {
             }
             float sx = ox + (fx + 0.5f) * cellX, sy = oy + (fy + 0.5f) * cellY;
             float ex = ox + (tx + 0.5f) * cellX, ey = oy + (ty + 0.5f) * cellY;
-            String lbl = (i == 0 ? "★ " : "") + uci;
-            float width = Math.max(8f, ARROW_WIDTHS[i] * Math.min(1.5f, cellAvg / 60f));
-            out.add(new ArrowOverlayView.Arrow(sx, sy, ex, ey, ARROW_COLORS[i], width, lbl));
+            float baseWidth = Math.max(2.2f, Math.min(5.2f, cellAvg * 0.044f));
+            float width = baseWidth * (i == 0 ? 1.0f : (i == 1 ? 0.78f : 0.64f));
+            out.add(new ArrowOverlayView.Arrow(sx, sy, ex, ey,
+                    ARROW_COLORS[Math.min(i, ARROW_COLORS.length - 1)], width, null));
         }
         return out;
     }

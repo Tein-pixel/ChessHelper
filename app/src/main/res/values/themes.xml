@@ -1,1 +1,11 @@
-<resources><style name="Theme.OpenCheps" parent="Theme.Material3.DayNight.NoActionBar"><item name="colorPrimary">#5EEAD4</item><item name="colorOnPrimary">#07121D</item><item name="android:windowBackground">#FF0B1020</item><item name="android:navigationBarColor">#FF0B1020</item><item name="android:statusBarColor">#FF0B1020</item><item name="android:windowLightStatusBar">false</item></style></resources>
+<resources>
+    <style name="Theme.OpenCheps" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#B9C6BC</item>
+        <item name="colorOnPrimary">#101418</item>
+        <item name="android:windowBackground">#FF0B0D11</item>
+        <item name="android:navigationBarColor">#FF0B0D11</item>
+        <item name="android:statusBarColor">#FF0B0D11</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

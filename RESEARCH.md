@@ -1,31 +1,52 @@
-# ChessHelper repository research
+# ChessHelper research and model catalogue
 
-Research date: 8 December 2026.
+Last reviewed: 8 December 2026.
 
-| Repository | Relevant ideas / components | License decision |
-|---|---|---|
-| Sethdsai/opencheps | Android MediaProjection, square-board localization, local template piece classifier, FEN validation, move-change analyzer, Stockfish UCI, floating panel and arrow overlay | MIT; Android foundation adapted with attribution |
-| hhhhhahajnzannzj/chess-helper | Undo/new game, edit board, review, think-time, eco mode, tutorial and board controls | No project-wide license found; ideas only, no source copied |
-| dimasikson/chess-board-detector | CPU chessboard localization and FEN pipeline | No license found; architecture only |
-| hari3mo/pic2fen | Image-to-FEN vision workflow | No license found; architecture only |
-| farvath/ChessCognito | Vision-based chess scoresheet recognition | No license found; architecture only |
-| DmitriyB51/Computer-Vision-Chess-Analysis | YOLO piece detection, board reconstruction, FEN and Stockfish | No license found; architecture only |
-| AmineTouihri/Chessboard-to-FEN-Converter-computer-vision | Image-to-FEN conversion | Non-standard/no clear reusable license; no source copied |
+## Model selection
 
-## Design decisions
+| Provider | Model | Image input | Free status / notes |
+|---|---|---|---|
+| Google Gemini API | `gemini-3.5-flash` | Yes | Listed as free tier in Google AI Studio pricing |
+| Google Gemini API | `gemini-3.5-flash-lite` | Yes | Listed as free tier; lower-cost/lighter option |
+| Groq | `qwen/qwen3.8-27b` | Yes | Listed as a free-plan vision model; rate-limited |
+| OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | Yes | Free image-capable variant |
+| OpenRouter | `google/gemma-4-26b-a4b-it:free` | Yes | Free image-capable variant |
+| OpenRouter | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | Yes | Free multimodal variant |
+| OpenRouter | `openrouter/free` | Selects image-capable model | Free router can select an available model supporting image understanding |
 
-- Screen capture and local board recognition stay on-device.
-- Sample at a modest rate and confirm stable board changes before invoking remote vision.
-- Send a board crop, not a full-screen video stream.
-- Stockfish remains the move calculator; vision providers only identify the board.
-- Store API keys encrypted with Android Keystore.
-- Try configured Gemini models in order, then configured OpenAI, Groq and OpenRouter vision models.
-- Validate every recognized board before asking Stockfish to analyze it.
+OpenRouter's model list is refreshed in-app. It is filtered to image input, zero prompt price, zero completion price, and free variants (IDs ending in `:free`). The explicit free router is included as a convenience.
 
-## Known MVP limitations
+## Sources
 
-- The local template classifier is calibrated from the standard starting position and current piece theme; it is not a general-purpose classifier for arbitrary mid-game boards.
-- The remote vision fallback reads piece placement only. It does not reliably infer castling rights, en-passant targets, move counters or side-to-move when no turn indicator is visible. It therefore cannot claim a fully accurate FEN for every arbitrary position.
-- The first remote recognition defaults to the selected user side when side-to-move is unknown; subsequent changed positions infer mover from board differences where possible.
-- Initial Android target is API 26+ with ARM64 and ARMv7 builds.
-- Intended use: practice, puzzles and games against bots, not live games against people or rated matches.
+- [Gemini 3.5 Flash model details](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash)
+- [Gemini 3.5 Flash-Lite model details](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash-lite)
+- [Gemini API pricing and free-tier rows](https://ai.google.dev/gemini-api/docs/pricing)
+- [Groq image/vision support](https://console.groq.com/docs/vision)
+- [Groq supported model IDs](https://console.groq.com/docs/models)
+- [OpenRouter free models](https://openrouter.ai/collections/free-models/)
+- [OpenRouter free model router](https://openrouter.ai/openrouter/free)
+- [OpenRouter model-list API filters](https://openrouter.ai/docs/api/api-reference/models/get-models)
+- [Nemotron 3.5 Super VL free model](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free)
+- [Gemma 4 26B A4B free model](https://openrouter.ai/google/gemma-4-26b-a4b-it:free)
+- [Nemotron 3 Nano Omni free model](https://openrouter.ai/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free)
+
+## Capture and overlay changes
+
+- Connecting to MediaProjection no longer starts board analysis. The service begins in a paused/ready state; Play explicitly starts scanning.
+- The overlay no longer paints a board-sized border or large UCI labels.
+- Arrow width scales with detected square size and is capped to avoid obscuring pieces.
+- Main UI text and sections were reduced; styling moved to charcoal/black-gray with a semi-transparent blurred floating panel where Android supports behind-window blur.
+
+## Architecture decisions
+
+- Keep frame capture, board search and Stockfish local.
+- Only send the board crop to a vision provider after the board changes and remains stable.
+- Use the vision model to read piece placement; keep Stockfish responsible for legal move analysis.
+- Store provider keys using Android Keystore-backed AES-GCM encryption.
+
+## Known limitations
+
+- Template recognition is not a universal mid-game piece detector.
+- Image-only piece placement does not restore castling rights, en-passant targets, half-move clock, fullmove number or move history.
+- Side-to-move is only reliable when a visible turn indicator can be read; otherwise the selected player side is the fallback.
+- Free provider endpoints have limits and can change availability.

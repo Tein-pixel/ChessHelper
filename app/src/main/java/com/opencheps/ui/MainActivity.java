@@ -26,130 +26,154 @@ import com.opencheps.capture.ScreenCaptureService;
 import com.opencheps.util.Prefs;
 
 public class MainActivity extends AppCompatActivity {
-
-    private Button btnOverlay, btnStart, btnStop, btnAiSettings;
-    private TextView statusTv, thinkTv, multiPvTv;
-    private SeekBar thinkBar, multiPvBar;
+    private Button overlayButton;
+    private Button connectButton;
+    private Button stopButton;
+    private Button modelsButton;
+    private TextView statusText;
+    private TextView thinkLabel;
+    private TextView linesLabel;
+    private SeekBar thinkBar;
+    private SeekBar linesBar;
     private RadioGroup sideGroup;
-    private RadioButton sideWhite, sideBlack;
-    private MediaProjectionManager mpm;
+    private RadioButton whiteSide;
+    private RadioButton blackSide;
+    private MediaProjectionManager projectionManager;
 
     private final ActivityResultLauncher<Intent> projectionLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == Activity.RESULT_OK && r.getData() != null) {
-                    String side = sideBlack.isChecked() ? "b" : "w";
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                    String side = blackSide.isChecked() ? "b" : "w";
                     Prefs.setUserSide(this, side);
-                    Intent svc = new Intent(this, ScreenCaptureService.class);
-                    svc.putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, r.getResultCode());
-                    svc.putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, r.getData());
-                    svc.putExtra(ScreenCaptureService.EXTRA_USER_SIDE, side);
-                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
-                    else startService(svc);
-                    statusTv.setText(R.string.status_running);
-                    btnStop.setEnabled(true);
-                    btnStart.setEnabled(false);
+
+                    Intent service = new Intent(this, ScreenCaptureService.class);
+                    service.putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.getResultCode());
+                    service.putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.getData());
+                    service.putExtra(ScreenCaptureService.EXTRA_USER_SIDE, side);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+                    else startService(service);
+
+                    statusText.setText("Connected · tap Play in the floating panel");
+                    connectButton.setEnabled(false);
+                    stopButton.setEnabled(true);
                     moveTaskToBack(true);
                 } else {
-                    toast("Screen capture not granted");
+                    toast("Screen capture was not allowed");
                 }
             });
 
-    @Override protected void onCreate(Bundle s) {
-        super.onCreate(s);
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
 
-        btnOverlay = findViewById(R.id.btnOverlay);
-        btnStart   = findViewById(R.id.btnStart);
-        btnStop    = findViewById(R.id.btnStop);
-        btnAiSettings = findViewById(R.id.btnAiSettings);
-        statusTv   = findViewById(R.id.status);
-        thinkTv    = findViewById(R.id.thinkLabel);
-        multiPvTv  = findViewById(R.id.multiPvLabel);
-        thinkBar   = findViewById(R.id.thinkBar);
-        multiPvBar = findViewById(R.id.multiPvBar);
-        sideGroup  = findViewById(R.id.sideGroup);
-        sideWhite  = findViewById(R.id.sideWhite);
-        sideBlack  = findViewById(R.id.sideBlack);
+        projectionManager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        overlayButton = findViewById(R.id.btnOverlay);
+        connectButton = findViewById(R.id.btnStart);
+        stopButton = findViewById(R.id.btnStop);
+        modelsButton = findViewById(R.id.btnAiSettings);
+        statusText = findViewById(R.id.status);
+        thinkLabel = findViewById(R.id.thinkLabel);
+        linesLabel = findViewById(R.id.multiPvLabel);
+        thinkBar = findViewById(R.id.thinkBar);
+        linesBar = findViewById(R.id.multiPvBar);
+        sideGroup = findViewById(R.id.sideGroup);
+        whiteSide = findViewById(R.id.sideWhite);
+        blackSide = findViewById(R.id.sideBlack);
 
-        SharedPreferences sp = Prefs.get(this);
-        int think = sp.getInt(Prefs.KEY_THINK_MS, 1500);
-        int pv    = sp.getInt(Prefs.KEY_MULTIPV, 3);
-        String side = sp.getString(Prefs.KEY_USER_SIDE, "w");
+        SharedPreferences preferences = Prefs.get(this);
+        int thinkMs = preferences.getInt(Prefs.KEY_THINK_MS, 1500);
+        int lines = preferences.getInt(Prefs.KEY_MULTIPV, 2);
+        String side = preferences.getString(Prefs.KEY_USER_SIDE, "w");
 
-        thinkBar.setMax(3000);
-        thinkBar.setProgress(think);
-        multiPvBar.setMax(2);
-        multiPvBar.setProgress(pv - 1);
-        thinkTv.setText(thinkLabelText(think));
-        multiPvTv.setText("Arrows to show: " + pv);
-        if ("b".equals(side)) sideBlack.setChecked(true); else sideWhite.setChecked(true);
+        thinkBar.setMax(3700);
+        thinkBar.setProgress(Math.max(0, Math.min(3700, thinkMs - 300)));
+        linesBar.setMax(2);
+        linesBar.setProgress(Math.max(0, Math.min(2, lines - 1)));
+        updateEngineLabels(thinkMs, lines);
+        if ("b".equals(side)) blackSide.setChecked(true);
+        else whiteSide.setChecked(true);
+        updateSidePills();
 
         thinkBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int v, boolean u) {
-                int t = Math.max(300, v);
-                thinkTv.setText(thinkLabelText(t));
-                sp.edit().putInt(Prefs.KEY_THINK_MS, t).apply();
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                int ms = value + 300;
+                thinkLabel.setText("Engine  ·  " + ms + " ms");
+                preferences.edit().putInt(Prefs.KEY_THINK_MS, ms).apply();
             }
-            @Override public void onStartTrackingTouch(SeekBar b) {}
-            @Override public void onStopTrackingTouch(SeekBar b) {}
-        });
-        multiPvBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int v, boolean u) {
-                int n = v + 1;
-                multiPvTv.setText("Arrows to show: " + n);
-                sp.edit().putInt(Prefs.KEY_MULTIPV, n).apply();
-            }
-            @Override public void onStartTrackingTouch(SeekBar b) {}
-            @Override public void onStopTrackingTouch(SeekBar b) {}
-        });
-        sideGroup.setOnCheckedChangeListener((g, id) -> {
-            Prefs.setUserSide(this, id == R.id.sideBlack ? "b" : "w");
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
 
-        btnOverlay.setOnClickListener(v -> requestOverlay());
-        btnAiSettings.setOnClickListener(v -> startActivity(new Intent(this, AiSettingsActivity.class)));
-        btnStart.setOnClickListener(v -> {
-            if (!Settings.canDrawOverlays(this)) { toast("Grant overlay permission first"); return; }
-            projectionLauncher.launch(mpm.createScreenCaptureIntent());
+        linesBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                int count = value + 1;
+                linesLabel.setText("Lines  ·  " + count);
+                preferences.edit().putInt(Prefs.KEY_MULTIPV, count).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        btnStop.setOnClickListener(v -> {
-            stopService(new Intent(this, ScreenCaptureService.class));
-            statusTv.setText(R.string.status_idle);
-            btnStop.setEnabled(false);
-            btnStart.setEnabled(true);
+
+        sideGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            Prefs.setUserSide(this, checkedId == R.id.sideBlack ? "b" : "w");
+            updateSidePills();
         });
+
+        overlayButton.setOnClickListener(v -> requestOverlayPermission());
+        connectButton.setOnClickListener(v -> {
+            if (!Settings.canDrawOverlays(this)) {
+                toast("Allow the floating window first");
+                requestOverlayPermission();
+                return;
+            }
+            projectionLauncher.launch(projectionManager.createScreenCaptureIntent());
+        });
+        stopButton.setOnClickListener(v -> stopSession());
+        modelsButton.setOnClickListener(v ->
+                startActivity(new Intent(this, AiSettingsActivity.class)));
 
         if (Build.VERSION.SDK_INT >= 33) {
             ActivityCompat.requestPermissions(this,
-                    new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, 1);
+                    new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
     }
 
-    private String thinkLabelText(int ms) {
-        String strength;
-        if (ms < 500)       strength = "fast (≈2200 elo)";
-        else if (ms < 1000) strength = "balanced (≈2700 elo)";
-        else if (ms < 2000) strength = "strong (≈3000 elo)";
-        else                strength = "max (≈3300+ elo)";
-        return "Think time: " + ms + " ms — " + strength;
+    private void updateEngineLabels(int thinkMs, int count) {
+        thinkLabel.setText("Engine  ·  " + thinkMs + " ms");
+        linesLabel.setText("Lines  ·  " + count);
+    }
+
+    private void updateSidePills() {
+        boolean white = whiteSide.isChecked();
+        whiteSide.setBackgroundResource(white
+                ? R.drawable.side_pill_selected : R.drawable.side_pill);
+        blackSide.setBackgroundResource(!white
+                ? R.drawable.side_pill_selected : R.drawable.side_pill);
+        whiteSide.setTextColor(white ? 0xFFE8ECE8 : 0xFF929BA4);
+        blackSide.setTextColor(!white ? 0xFFE8ECE8 : 0xFF929BA4);
+    }
+
+    private void stopSession() {
+        stopService(new Intent(this, ScreenCaptureService.class));
+        statusText.setText("Disconnected");
+        stopButton.setEnabled(false);
+        connectButton.setEnabled(Settings.canDrawOverlays(this));
     }
 
     @Override protected void onResume() {
         super.onResume();
-        boolean overlay = Settings.canDrawOverlays(this);
-        btnOverlay.setEnabled(!overlay);
-        btnOverlay.setText(overlay
-                ? getString(R.string.overlay_granted)
-                : getString(R.string.grant_overlay));
-        btnStart.setEnabled(overlay);
+        boolean allowed = Settings.canDrawOverlays(this);
+        overlayButton.setText(allowed ? "Overlay allowed" : "Allow overlay");
+        connectButton.setEnabled(allowed);
     }
 
-    private void requestOverlay() {
-        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+    private void requestOverlayPermission() {
+        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()));
-        startActivity(i);
+        startActivity(intent);
     }
 
-    private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
 }
