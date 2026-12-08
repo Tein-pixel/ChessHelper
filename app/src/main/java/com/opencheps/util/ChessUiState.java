@@ -9,7 +9,7 @@ public final class ChessUiState {
     private static final String PREFS = "chesshelper_ui_state";
     private static final String KEY_STATUS = "status";
     private static final String KEY_UPDATED = "updated_at";
-    private static final String KEY_CHESS_COM_FOREGROUND = "chess_com_foreground";
+    private static final String KEY_RESTRICTED_FOREGROUND = "restricted_foreground";
     private static final long FRESH_FOR_MS = 4500L;
 
     private ChessUiState() {}
@@ -35,32 +35,43 @@ public final class ChessUiState {
         return prefs.getString(KEY_STATUS, "UNKNOWN");
     }
 
-    /** Tracks only whether Chess.com is foreground; no other package names are persisted. */
-    public static void setChessComForeground(Context context, boolean foreground) {
+    /** Persists only a boolean; package names and browser page contents are never stored. */
+    public static void setRestrictedForeground(Context context, boolean restricted) {
         if (context == null) return;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_CHESS_COM_FOREGROUND, foreground).apply();
+                .edit().putBoolean(KEY_RESTRICTED_FOREGROUND, restricted).apply();
     }
 
-    public static boolean isChessComForeground(Context context) {
+    public static boolean isRestrictedForeground(Context context) {
         return context != null && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(KEY_CHESS_COM_FOREGROUND, false);
+                .getBoolean(KEY_RESTRICTED_FOREGROUND, false);
     }
 
-    /** Clears Chess.com turn hints after leaving the app. */
-    public static void clearChessComState(Context context) {
+    /** Clears the Chess.com-only turn hint without changing the foreground guard. */
+    public static void clearTurnState(Context context) {
         if (context == null) return;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_CHESS_COM_FOREGROUND, false)
                 .putString(KEY_STATUS, "UNKNOWN")
                 .putLong(KEY_UPDATED, 0L)
                 .apply();
     }
 
-    /** Returns a turn hint only while it is recent. Null means no reliable hint. */
+    /** Backward-compatible method names retained for older callers. */
+    public static void setChessComForeground(Context context, boolean foreground) {
+        setRestrictedForeground(context, foreground);
+    }
+
+    public static boolean isChessComForeground(Context context) {
+        return isRestrictedForeground(context);
+    }
+
+    public static void clearChessComState(Context context) {
+        setRestrictedForeground(context, false);
+        clearTurnState(context);
+    }
+
     public static Side getTurnSide(Context context) {
         if (context == null) return null;
-
         android.content.SharedPreferences prefs =
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long updated = prefs.getLong(KEY_UPDATED, 0L);
@@ -71,7 +82,6 @@ public final class ChessUiState {
         String status = prefs.getString(KEY_STATUS, "UNKNOWN");
         if ("WHITE_TO_MOVE".equals(status)) return Side.WHITE;
         if ("BLACK_TO_MOVE".equals(status)) return Side.BLACK;
-
         String userSide = Prefs.userSide(context);
         Side selected = "b".equals(userSide) ? Side.BLACK : Side.WHITE;
         if ("YOUR_TURN".equals(status)) return selected;
@@ -87,7 +97,6 @@ public final class ChessUiState {
                 context.getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (TextUtils.isEmpty(enabled)) return false;
-
         String serviceClass = "com.opencheps.accessibility.ChessUiAccessibilityService";
         for (String entry : enabled.split(":")) {
             ComponentName component = ComponentName.unflattenFromString(entry);

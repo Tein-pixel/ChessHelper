@@ -22,12 +22,14 @@ import androidx.core.app.ActivityCompat;
 
 import com.opencheps.R;
 import com.opencheps.ai.AiSettingsActivity;
+import com.opencheps.analysis.AnalysisActivity;
 import com.opencheps.ai.VisionFallbackClient;
 import com.opencheps.capture.ScreenCaptureService;
 import com.opencheps.util.ChessUiState;
 import com.opencheps.util.Prefs;
 
 public class MainActivity extends AppCompatActivity {
+    private Button analysisButton;
     private Button overlayButton;
     private Button connectButton;
     private Button stopButton;
@@ -72,6 +74,9 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         projectionManager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        analysisButton = findViewById(R.id.btnOfflineAnalysis);
+        analysisButton.setOnClickListener(v ->
+                startActivity(new Intent(this, AnalysisActivity.class)));
         overlayButton = findViewById(R.id.btnOverlay);
         connectButton = findViewById(R.id.btnStart);
         stopButton = findViewById(R.id.btnStop);
@@ -205,8 +210,8 @@ public class MainActivity extends AppCompatActivity {
         boolean enabled = ChessUiState.isReaderEnabled(this);
         accessibilityButton.setText(enabled ? "Enabled · Settings" : "Enable");
         accessibilityStatus.setText(enabled
-                ? (ChessUiState.isChessComForeground(this)
-                    ? "Chess.com active · engine suggestions blocked"
+                ? (ChessUiState.isRestrictedForeground(this)
+                    ? "Online chess/browser active · analysis blocked"
                     : "Safety guard active · required before scanning")
                 : "Required safety guard · tap Enable");
     }

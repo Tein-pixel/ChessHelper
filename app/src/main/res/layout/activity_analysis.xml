@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="#FF0B0D11">
+    <LinearLayout
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="26dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="48dp">
+            <Button
+                android:id="@+id/analysisBack"
+                android:text="‹"
+                android:textSize="25sp"
+                android:textColor="#FFE1E8E3"
+                android:background="@drawable/neutral_button"
+                android:padding="0dp"
+                android:layout_width="44dp"
+                android:layout_height="42dp"/>
+            <TextView
+                android:text="OFFLINE ANALYSIS"
+                android:textColor="#FFE9F0EC"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08"
+                android:layout_marginStart="12dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"/>
+        </LinearLayout>
+
+        <TextView
+            android:text="Analyze a position with local Stockfish. Select a variation to see its first move on the board."
+            android:textColor="#FF9BA7A0"
+            android:textSize="12sp"
+            android:lineSpacingExtra="2dp"
+            android:layout_marginTop="5dp"
+            android:layout_marginBottom="15dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <TextView
+            android:text="POSITION FEN"
+            android:textColor="#FFB8C4BC"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.10"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"/>
+        <EditText
+            android:id="@+id/analysisFen"
+            android:singleLine="true"
+            android:scrollHorizontally="true"
+            android:selectAllOnFocus="true"
+            android:textColor="#FFE6ECE8"
+            android:textColorHint="#FF77827B"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:background="@drawable/bg_card"
+            android:hint="Paste FEN here"
+            android:layout_marginTop="7dp"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"/>
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="10dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <Button
+                android:id="@+id/analysisReset"
+                android:text="Starting position"
+                android:textAllCaps="false"
+                android:textSize="11sp"
+                android:textColor="#FFD5DED8"
+                android:background="@drawable/neutral_button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="38dp"/>
+            <Button
+                android:id="@+id/analysisRun"
+                android:text="Analyze position"
+                android:textAllCaps="false"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="#FF102019"
+                android:background="@drawable/bg_button_primary"
+                android:backgroundTint="@null"
+                android:layout_marginStart="8dp"
+                android:layout_width="0dp"
+                android:layout_weight="1.35"
+                android:layout_height="42dp"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/analysisTimeLabel"
+            android:text="Search time  ·  1600 ms"
+            android:textColor="#FFD8E0DA"
+            android:textSize="12sp"
+            android:layout_marginTop="13dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <SeekBar
+            android:id="@+id/analysisTime"
+            android:progressTint="#FF6FC69C"
+            android:thumbTint="#FFE4EDE7"
+            android:progressBackgroundTint="#FF343C43"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <TextView
+            android:id="@+id/analysisLinesLabel"
+            android:text="Candidate lines  ·  3"
+            android:textColor="#FFD8E0DA"
+            android:textSize="12sp"
+            android:layout_marginTop="5dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <SeekBar
+            android:id="@+id/analysisLines"
+            android:progressTint="#FF6FC69C"
+            android:thumbTint="#FFE4EDE7"
+            android:progressBackgroundTint="#FF343C43"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <TextView
+            android:id="@+id/analysisStatus"
+            android:text="Local engine ready"
+            android:textColor="#FF9BA7A0"
+            android:textSize="11sp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <com.opencheps.analysis.ChessBoardView
+            android:id="@+id/analysisBoard"
+            android:layout_width="match_parent"
+            android:layout_height="318dp"
+            android:background="#FF11171A"/>
+
+        <TextView
+            android:id="@+id/analysisEvaluation"
+            android:text="Waiting for analysis"
+            android:textColor="#FFE6F0E9"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:layout_marginTop="12dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <TextView
+            android:id="@+id/analysisInsight"
+            android:text="Engine insight will appear here."
+            android:textColor="#FFB8C4BC"
+            android:textSize="12sp"
+            android:lineSpacingExtra="3dp"
+            android:gravity="center"
+            android:padding="12dp"
+            android:background="@drawable/bg_card"
+            android:layout_marginTop="9dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <TextView
+            android:text="ENGINE VARIATIONS"
+            android:textColor="#FFB8C4BC"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.10"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"/>
+        <LinearLayout
+            android:id="@+id/analysisVariations"
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <TextView
+            android:text="For study, puzzles and offline positions. Do not use engine advice during games against people."
+            android:textColor="#FF79847D"
+            android:textSize="10sp"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:layout_marginTop="15dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+    </LinearLayout>
+</ScrollView>

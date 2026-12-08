@@ -54,6 +54,48 @@
             android:background="#24FFFFFF"/>
 
         <LinearLayout
+            android:orientation="vertical"
+            android:padding="13dp"
+            android:background="@drawable/bg_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TextView
+                android:text="OFFLINE ANALYSIS"
+                android:textColor="#FFE8F0EA"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.10"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"/>
+            <TextView
+                android:text="Papan, panah langkah terbaik, variasi, balasan lawan dan evaluasi Stockfish."
+                android:textColor="#FF9BA7A0"
+                android:textSize="11sp"
+                android:layout_marginTop="4dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+            <Button
+                android:id="@+id/btnOfflineAnalysis"
+                android:text="Open analysis board"
+                android:textAllCaps="false"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#FF111A15"
+                android:background="@drawable/bg_button_primary"
+                android:backgroundTint="@null"
+                android:layout_marginTop="9dp"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"/>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="19dp"
+            android:layout_marginBottom="18dp"
+            android:background="#1FFFFFFF"/>
+
+        <LinearLayout
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:layout_width="match_parent"

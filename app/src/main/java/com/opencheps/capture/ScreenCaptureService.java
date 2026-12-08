@@ -1,6 +1,7 @@
 package com.opencheps.capture;
 
 import com.opencheps.ai.VisionFallbackClient;
+import com.opencheps.analysis.AnalysisPosition;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -105,7 +106,7 @@ public class ScreenCaptureService extends Service {
     private volatile boolean busy = false;
     private volatile boolean paused = true;
     private volatile boolean serviceDestroyed = false;
-    private boolean chessComBlocked = false;
+    private boolean restrictedForegroundBlocked = false;
 
     private Side userSide = Side.WHITE;
 
@@ -346,8 +347,8 @@ public class ScreenCaptureService extends Service {
         }
 
         if (!ChessUiState.isReaderEnabled(getApplicationContext())) {
-            if (!chessComBlocked) {
-                chessComBlocked = true;
+            if (!restrictedForegroundBlocked) {
+                restrictedForegroundBlocked = true;
                 OverlayService.clearAll();
                 currentPvs.clear();
                 currentArrows.clear();
@@ -358,22 +359,22 @@ public class ScreenCaptureService extends Service {
             return;
         }
 
-        if (ChessUiState.isChessComForeground(getApplicationContext())) {
-            if (!chessComBlocked) {
-                chessComBlocked = true;
+        if (ChessUiState.isRestrictedForeground(getApplicationContext())) {
+            if (!restrictedForegroundBlocked) {
+                restrictedForegroundBlocked = true;
                 classifier.reset();
                 resetGameState();
                 OverlayService.clearAll();
                 panelEval("");
-                panelStatus("Chess.com detected · engine suggestions paused for fair play");
+                panelStatus("Online chess/browser active · analysis blocked for fair play");
             }
             drainReader();
             return;
-        } else if (chessComBlocked) {
-            chessComBlocked = false;
+        } else if (restrictedForegroundBlocked) {
+            restrictedForegroundBlocked = false;
             classifier.reset();
             resetGameState();
-            panelStatus("Study screen detected · show a practice position");
+            panelStatus("Practice screen detected · analysis unlocked");
         }
         Image img;
         try { img = reader.acquireLatestImage(); }
@@ -880,9 +881,8 @@ public class ScreenCaptureService extends Service {
             OverlayService.pushArrows(currentArrows, boardBoundsOnScreen(board));
 
             StockfishEngine.Pv best = pvs.get(0);
-            String evaluation = best.mate
-                    ? "M" + Math.abs(plyToMate(best.cp))
-                    : String.format(java.util.Locale.ROOT, "%+.2f", best.cp / 100.0);
+            String evaluation = AnalysisPosition.formatEvaluation(best.cp, best.mate,
+                    observedStm == Side.BLACK ? "b" : "w");
             String depth = best.depth > 0 ? " · d" + best.depth : "";
             panelEval(formatUci(best.uci) + "  " + evaluation + depth);
             panelStatus(fenMetadata.isComplete()

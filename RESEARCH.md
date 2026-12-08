@@ -64,3 +64,19 @@ OpenRouter's model list is refreshed in-app. It is filtered to image input, zero
 - The recognized turn hint is used as a recent side-to-move hint for FEN/Stockfish analysis; it expires after 4.5 seconds.
 - This is supplementary. It cannot see chess pieces drawn into a custom canvas; MediaProjection/vision remains responsible for board and piece recognition.
 - Accessibility must be enabled manually by the device owner in Android Settings and is not required for normal operation.
+
+
+## Offline analysis and fair-play guard (0.7.0)
+
+- A dedicated in-app FEN analysis screen runs the bundled local Stockfish engine without screen capture or cloud vision.
+- MultiPV returns up to three independent candidate principal variations; tapping a variation selects its first move for board-arrow rendering.
+- The full PV is presented as coordinate notation so the opponent reply and follow-up can be studied without misrepresenting later moves as if they were legal on the unchanged root board.
+- UCI centipawn and mate scores are relative to the side to move in the searched position; the UI converts them to a White-centric evaluation.
+- The tactical explanation is intentionally conservative: it calls out only directly supported cases such as a PV capture, promotion or forced mate. It does not claim a full fork/pin/skewer detector.
+- The safety reader identifies common chess apps and browser packages from foreground window events. It reads text only inside the Chess.com Android app; it does not inspect browser pages and does not retain package names.
+- The package list is not exhaustive. The app must not be used for engine assistance in live human games.
+
+## Engine protocol note
+
+Stockfish UCI score values use the side-to-move perspective. White-centric display must invert the sign when Black is to move. See the UCI protocol documentation:
+- https://www.shredderchess.com/chess-features/uci-universal-chess-interface.html

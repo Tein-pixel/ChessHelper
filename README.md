@@ -1,4 +1,4 @@
-# ChessHelper 0.4.0
+# ChessHelper 0.7.0
 
 Android chess-position assistant with on-device board detection and Stockfish analysis. Intended for practice, puzzles and games against bots.
 
@@ -15,6 +15,11 @@ Android chess-position assistant with on-device board detection and Stockfish an
 - High-contrast move arrows with source/destination markers, ranked labels and board clipping.
 - FEN metadata tracking for sessions calibrated from the standard initial position.
 - Compact charcoal/black-gray UI and translucent floating controls.
+- Dedicated Offline Analysis board powered by local Stockfish; paste a FEN or load the standard starting position.
+- A selectable principal-variation list (up to three lines) shows the engine continuation, opponent reply, evaluation and search depth.
+- Selecting a variation paints its first move as a board arrow; tactical notes are conservative and based on the engine PV (mate, capture or promotion), not invented pattern claims.
+- Evaluation is normalized to White's perspective, including positions where Black is to move.
+- Common online chess apps and known browsers are blocked from screen-scan suggestions; browser page contents are not inspected.
 
 ## Setup
 
@@ -45,6 +50,6 @@ See [RESEARCH.md](RESEARCH.md), [NOTICE.md](NOTICE.md), and [LICENSE](LICENSE).
 
 ## Optional Chess.com UI reader (0.3.0)
 
-ChessHelper can optionally enable an Android AccessibilityService limited to the Chess.com Android app package (`com.chess`). It looks for visible turn/game-status labels and stores only a normalized state (for example, WHITE_TO_MOVE or YOUR_TURN). Raw UI text is not persisted or sent to an API. The service does not click, swipe, or automate moves.
+ChessHelper can optionally enable an Android AccessibilityService. It reads visible turn/game-status labels only from the Chess.com Android app package (com.chess). It separately tracks whether a common online chess app or known browser is foreground, storing only a boolean; it does not inspect browser page contents. Raw UI text is not persisted or sent to an API. The service does not click, swipe, or automate moves.
 
-Enable it manually from **UI Reader → Enable** in ChessHelper, then select ChessHelper UI Reader in Android Accessibility settings. This permission is optional; screen capture and local board recognition continue to work without it. It only helps when Chess.com exposes useful labels in its accessibility tree.
+Enable it manually from **Safety Guard → Enable** in ChessHelper, then select ChessHelper UI Reader in Android Accessibility settings. The foreground guard covers a maintained list of common Android chess apps and browsers. It cannot guarantee detection of every third-party client or browser package, so use the app only for offline study, puzzles and games against bots. This permission is optional; screen capture and local board recognition continue to work without it. It only helps when Chess.com exposes useful labels in its accessibility tree.

@@ -16,6 +16,7 @@
         android:usesCleartextTraffic="false"
         android:extractNativeLibs="true">
 
+        <activity android:name=".analysis.AnalysisActivity" android:exported="false" />
         <activity android:name=".ai.AiSettingsActivity" android:exported="false" />
 
         <activity android:name=".ui.MainActivity" android:exported="true">
