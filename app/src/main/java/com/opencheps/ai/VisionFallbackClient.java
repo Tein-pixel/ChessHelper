@@ -63,6 +63,27 @@ public final class VisionFallbackClient {
         return lastReadError;
     }
 
+    /** Prevents retrying a provider that failed during a live vision read. */
+    public void invalidateReadyProvidersAfterFailure() {
+        String[][] providers = {
+                {"gemini", AiKeyVault.getModel(context, "gemini", "gemini-3.5-flash")},
+                {"groq", AiKeyVault.getModel(context, "groq", "qwen/qwen3.8-27b")},
+                {"openrouter", AiKeyVault.getModel(context, "openrouter",
+                        "nvidia/nemotron-3.5-super-vl:free")}
+        };
+        String reason = lastReadError.isEmpty()
+                ? "Runtime vision request failed · test the key and model again"
+                : lastReadError;
+        for (String[] provider : providers) {
+            String id = provider[0];
+            String model = provider[1];
+            if (AiKeyVault.isVisionProviderReady(context, id, model)) {
+                AiKeyVault.markVisionProviderTest(
+                        context, id, model, AiKeyVault.getKey(context, id), false, reason);
+            }
+        }
+    }
+
     /** Sends a small synthetic checkerboard to the exact selected vision model. */
     public static void testProvider(Context context, String provider,
                                     String model, String apiKey) throws Exception {

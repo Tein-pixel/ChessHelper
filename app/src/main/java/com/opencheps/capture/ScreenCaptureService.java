@@ -649,6 +649,9 @@ public class ScreenCaptureService extends Service {
     }
 
     private void pauseForVisionFailure(String detail) {
+        if (visionFallback != null) {
+            visionFallback.invalidateReadyProvidersAfterFailure();
+        }
         paused = true;
         OverlayService.clearAll();
         currentPvs.clear();

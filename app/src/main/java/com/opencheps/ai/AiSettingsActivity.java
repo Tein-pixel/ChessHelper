@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -137,6 +138,7 @@ public class AiSettingsActivity extends AppCompatActivity {
         String savedModel = AiKeyVault.getModel(this, "openrouter",
                 "nvidia/nemotron-3.5-super-vl:free");
         selectOpenRouter(savedModel);
+        refreshProviderStatus("openrouter");
         refreshCatalog();
     }
 
@@ -153,6 +155,7 @@ public class AiSettingsActivity extends AppCompatActivity {
                     String selected = selectedOpenRouterId();
                     setOpenRouterAdapter(models);
                     selectOpenRouter(selected);
+                    refreshProviderStatus("openrouter");
                     catalogStatus.setText("Updated · " + Math.max(0, models.size() - 1)
                             + " free image models");
                 });
@@ -245,6 +248,15 @@ public class AiSettingsActivity extends AppCompatActivity {
         }
         test.setOnClickListener(v -> testProvider(provider));
         refreshProviderStatus(provider);
+        Spinner watched = "gemini".equals(provider) ? geminiModel
+                : "groq".equals(provider) ? groqModel : openRouterModel;
+        watched.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent,
+                                                 View view, int position, long id) {
+                refreshProviderStatus(provider);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
     }
 
     private String providerKey(String provider) {
