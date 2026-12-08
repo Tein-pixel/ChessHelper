@@ -55,6 +55,40 @@ public final class VisionFallbackClient {
         return context != null && AiKeyVault.hasAnyReadyVisionProvider(context);
     }
 
+    /**
+     * Rechecks one configured, previously verified image model immediately before
+     * opening screen capture. A stale "verified" flag alone is not enough.
+     */
+    public static boolean verifyAtLeastOneProvider(Context context) {
+        if (context == null) return false;
+        VisionFallbackClient client = new VisionFallbackClient(context);
+        String order = AiKeyVault.getModel(context, "provider_order",
+                "gemini,openrouter,groq");
+
+        for (String provider : client.providerOrder(order)) {
+            String key = AiKeyVault.getKey(context, provider);
+            String fallback = "gemini".equals(provider) ? "gemini-3.5-flash"
+                    : "groq".equals(provider) ? "qwen/qwen3.8-27b"
+                    : "nvidia/nemotron-3.5-super-vl:free";
+            String model = AiKeyVault.getModel(context, provider, fallback);
+            if (!AiKeyVault.isVisionProviderReady(context, provider, model)) continue;
+
+            try {
+                testProvider(context, provider, model, key);
+                AiKeyVault.markVisionProviderTest(
+                        context, provider, model, key, true, "");
+                return true;
+            } catch (Exception error) {
+                String message = error.getMessage() == null
+                        ? "Live provider check failed" : error.getMessage();
+                AiKeyVault.markVisionProviderTest(
+                        context, provider, model, key, false, message);
+                Log.w(TAG, provider + " pre-scan health check failed: " + message);
+            }
+        }
+        return false;
+    }
+
     public boolean lastReadFailed() {
         return lastReadFailed;
     }

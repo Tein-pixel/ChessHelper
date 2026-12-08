@@ -131,24 +131,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         overlayButton.setOnClickListener(v -> requestOverlayPermission());
-        connectButton.setOnClickListener(v -> {
-            if (!VisionFallbackClient.hasReadyProvider(this)) {
-                toast("Test at least one vision API key + model before scanning");
-                startActivity(new Intent(this, AiSettingsActivity.class));
-                return;
-            }
-            if (!ChessUiState.isReaderEnabled(this)) {
-                toast("Enable Safety Guard first");
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                return;
-            }
-            if (!Settings.canDrawOverlays(this)) {
-                toast("Allow the floating window first");
-                requestOverlayPermission();
-                return;
-            }
-            projectionLauncher.launch(projectionManager.createScreenCaptureIntent());
-        });
+        connectButton.setOnClickListener(v -> connectScreen());
         stopButton.setOnClickListener(v -> stopSession());
         modelsButton.setOnClickListener(v ->
                 startActivity(new Intent(this, AiSettingsActivity.class)));
@@ -159,6 +142,48 @@ public class MainActivity extends AppCompatActivity {
             ActivityCompat.requestPermissions(this,
                     new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
+    }
+
+
+    private boolean connectionCheckRunning;
+
+    private void connectScreen() {
+        if (connectionCheckRunning) return;
+        if (!VisionFallbackClient.hasReadyProvider(this)) {
+            toast("Test at least one vision API key + model before scanning");
+            startActivity(new Intent(this, AiSettingsActivity.class));
+            return;
+        }
+        if (!ChessUiState.isReaderEnabled(this)) {
+            toast("Enable Safety Guard first");
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Allow the floating window first");
+            requestOverlayPermission();
+            return;
+        }
+
+        connectionCheckRunning = true;
+        connectButton.setEnabled(false);
+        statusText.setText("Checking live AI model connection…");
+        new Thread(() -> {
+            boolean ready = VisionFallbackClient.verifyAtLeastOneProvider(
+                    getApplicationContext());
+            runOnUiThread(() -> {
+                connectionCheckRunning = false;
+                refreshReadiness();
+                if (!ready) {
+                    statusText.setText("AI model unavailable · screen scan blocked");
+                    toast("Vision API is failing. Retest the key/model in settings.");
+                    startActivity(new Intent(this, AiSettingsActivity.class));
+                    return;
+                }
+                statusText.setText("AI online · requesting screen permission");
+                projectionLauncher.launch(projectionManager.createScreenCaptureIntent());
+            });
+        }, "chesshelper-live-preflight").start();
     }
 
     private void updateEngineLabels(int thinkMs, int count) {
