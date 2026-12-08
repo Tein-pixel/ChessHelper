@@ -11,6 +11,20 @@
     android:layout_width="wrap_content"
     android:layout_height="wrap_content">
 
+    <FrameLayout
+        android:id="@+id/panelDragHandle"
+        android:layout_width="64dp"
+        android:layout_height="22dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="3dp"
+        android:contentDescription="Drag panel">
+        <View
+            android:layout_width="42dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center"
+            android:background="#66FFFFFF"/>
+    </FrameLayout>
+
     <LinearLayout
         android:orientation="horizontal"
         android:gravity="center_vertical"
@@ -41,8 +55,8 @@
                 android:id="@+id/panelStatus"
                 android:text="Ready · tap play"
                 android:textColor="#FFB0BBB3"
-                android:textSize="10sp"
-                android:maxWidth="128dp"
+                android:textSize="11sp"
+                android:maxWidth="160dp"
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:layout_width="wrap_content"
@@ -54,8 +68,8 @@
             android:background="@drawable/panel_icon_button"
             android:src="@android:drawable/ic_menu_rotate"
             android:tint="#FFD1D8D3"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="3dp"
             android:contentDescription="Recalibrate"/>
 
@@ -64,8 +78,8 @@
             android:background="@drawable/panel_icon_button_active"
             android:src="@android:drawable/ic_media_play"
             android:tint="#FFE8EEEA"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="3dp"
             android:contentDescription="Start scan"/>
 
@@ -74,8 +88,8 @@
             android:background="@drawable/panel_icon_button"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
             android:tint="#FFD1D8D3"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:contentDescription="Stop"/>
     </LinearLayout>
 
@@ -87,30 +101,30 @@
         android:layout_height="wrap_content">
         <TextView
             android:id="@+id/sideWhite"
-            android:text="W"
-            android:textSize="9sp"
+            android:text="WHITE"
+            android:textSize="8sp"
             android:textStyle="bold"
             android:gravity="center"
             android:background="@drawable/side_pill_selected"
             android:textColor="#FFE8ECE8"
-            android:layout_width="23dp"
-            android:layout_height="20dp"
+            android:layout_width="48dp"
+            android:layout_height="24dp"
             android:layout_marginEnd="4dp"/>
         <TextView
             android:id="@+id/sideBlack"
-            android:text="B"
-            android:textSize="9sp"
+            android:text="BLACK"
+            android:textSize="8sp"
             android:textStyle="bold"
             android:gravity="center"
             android:background="@drawable/side_pill"
             android:textColor="#FF929BA3"
-            android:layout_width="23dp"
-            android:layout_height="20dp"/>
+            android:layout_width="48dp"
+            android:layout_height="24dp"/>
         <TextView
             android:id="@+id/panelEval"
             android:text=""
             android:textColor="#FFD3DED5"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:fontFamily="monospace"
             android:paddingStart="8dp"
             android:layout_width="wrap_content"

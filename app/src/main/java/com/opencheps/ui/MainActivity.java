@@ -81,6 +81,9 @@ public class MainActivity extends AppCompatActivity {
         linesLabel = findViewById(R.id.multiPvLabel);
         thinkBar = findViewById(R.id.thinkBar);
         linesBar = findViewById(R.id.multiPvBar);
+        statusText.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        thinkBar.setContentDescription("Stockfish analysis time, in milliseconds");
+        linesBar.setContentDescription("Number of engine candidate lines");
         sideGroup = findViewById(R.id.sideGroup);
         whiteSide = findViewById(R.id.sideWhite);
         blackSide = findViewById(R.id.sideBlack);

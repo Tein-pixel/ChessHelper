@@ -106,8 +106,8 @@ public class BoardDetector {
                 if (sc > best.score) best = new Candidate(x, y, c.side, cell, sc);
             }
         }
-        for (int ds = -cell / 4; ds <= cell / 4; ds += 2) {
-            int newCell = cell + ds / 8;
+        for (int delta = -2; delta <= 2; delta++) {
+            int newCell = cell + delta;
             if (newCell < 5) continue;
             int newSide = newCell * 8;
             int x = best.x, y = best.y;

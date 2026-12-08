@@ -1,4 +1,4 @@
-# ChessHelper
+# ChessHelper 0.4.0
 
 Android chess-position assistant with on-device board detection and Stockfish analysis. Intended for practice, puzzles and games against bots.
 
@@ -11,7 +11,9 @@ Android chess-position assistant with on-device board detection and Stockfish an
 - Groq vision uses Qwen 3.8 27B.
 - OpenRouter can refresh its live catalog and show only free variants with image input.
 - API keys are encrypted on-device with Android Keystore.
-- Stockfish UCI analysis and thin board-aligned move arrows.
+- Stockfish UCI analysis with bounded response waits, safer MultiPV parsing and board-aligned move arrows.
+- High-contrast move arrows with source/destination markers, ranked labels and board clipping.
+- FEN metadata tracking for sessions calibrated from the standard initial position.
 - Compact charcoal/black-gray UI and translucent floating controls.
 
 ## Setup
@@ -25,9 +27,16 @@ Android chess-position assistant with on-device board detection and Stockfish an
 
 The OpenRouter catalog refresh filters for image input, zero prompt/completion pricing, and free model variants. Free endpoints are rate-limited and availability may change.
 
+## Reliability improvements
+
+- Engine output waits are time-bounded, MultiPV parsing ignores lower/upper-bound scores, and stale arrows are removed when a new search fails.
+- Arrow geometry is regenerated from UCI moves when the board shifts, is resized, or changes position.
+- Accessibility status expires after a short freshness window so an old GAME_OVER label cannot freeze a later game.
+- The floating panel has a dedicated, larger drag target and clearer accessible labels.
+
 ## Limitations
 
-The local piece classifier is calibrated for standard-start positions and piece themes similar to those used during calibration. The vision fallback recognizes the current piece placement; it cannot reliably infer castling rights, en-passant state, move counters, or side-to-move when the screenshot has no clear indicator. Validate positions on-device before relying on analysis.
+The local piece classifier is calibrated for standard-start positions and piece themes similar to those used during calibration. The vision fallback recognizes piece placement, but image-only recognition cannot reconstruct a full move history. FEN castling, en-passant and move counters are tracked only when the session starts from the standard initial position and every subsequent move is identified. For a mid-game image import, those rights cannot be reconstructed; the app uses no castling or en-passant rights rather than inventing them, so engine lines depending on those special rights may be omitted. When a turn indicator is unavailable, the app waits rather than assuming the selected player is to move. Verify the recognised board before relying on analysis.
 
 Use only for practice, puzzles and games against bots. Do not use engine assistance in live games against people or rated matches.
 

@@ -37,6 +37,7 @@ public class FenBuilder {
         for (int r = 0; r < 8; r++) {
             for (int f = 0; f < 8; f++) {
                 char c = g[r][f];
+                if (c == '.' || c == 0) continue;
                 if (c == 'K') wK++; else if (c == 'k') bK++;
                 else if (c == 'P') { wP++; if (r == 0 || r == 7) return new Validation(false, "P on back rank"); }
                 else if (c == 'p') { bP++; if (r == 0 || r == 7) return new Validation(false, "p on back rank"); }
@@ -44,6 +45,7 @@ public class FenBuilder {
                 else if (c == 'B') wB++; else if (c == 'b') bB++;
                 else if (c == 'R') wR++; else if (c == 'r') bR++;
                 else if (c == 'Q') wQ++; else if (c == 'q') bQ++;
+                else return new Validation(false, "unknown piece: " + c);
             }
         }
         if (wK != 1) return new Validation(false, "wK=" + wK);

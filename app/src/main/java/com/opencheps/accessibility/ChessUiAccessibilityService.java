@@ -42,6 +42,8 @@ public final class ChessUiAccessibilityService extends AccessibilityService {
             }
         } catch (Exception e) {
             Log.w(TAG, "Could not inspect Chess.com UI", e);
+        } finally {
+            root.recycle();
         }
     }
 
@@ -63,7 +65,11 @@ public final class ChessUiAccessibilityService extends AccessibilityService {
         for (int i = 0; i < children && budget[0] > 0; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                collectVisibleText(child, output, depth + 1, budget);
+                try {
+                    collectVisibleText(child, output, depth + 1, budget);
+                } finally {
+                    child.recycle();
+                }
             }
         }
     }

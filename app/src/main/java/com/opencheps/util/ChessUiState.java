@@ -25,8 +25,13 @@ public final class ChessUiState {
 
     public static String getStatus(Context context) {
         if (context == null) return "UNKNOWN";
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_STATUS, "UNKNOWN");
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long updated = prefs.getLong(KEY_UPDATED, 0L);
+        if (updated <= 0L || System.currentTimeMillis() - updated > FRESH_FOR_MS) {
+            return "UNKNOWN";
+        }
+        return prefs.getString(KEY_STATUS, "UNKNOWN");
     }
 
     /** Returns a turn hint only while it is recent. Null means no reliable hint. */

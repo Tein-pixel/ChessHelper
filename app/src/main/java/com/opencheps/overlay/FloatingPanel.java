@@ -60,6 +60,10 @@ public class FloatingPanel {
         ImageButton recalibrateButton = root.findViewById(R.id.panelRecal);
 
         playPauseButton.setImageResource(android.R.drawable.ic_media_play);
+        statusText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        evalText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        whiteSide.setContentDescription("Play as White");
+        blackSide.setContentDescription("Play as Black");
         playPauseButton.setOnClickListener(v -> {
             paused = !paused;
             updatePlayPauseIcon();
@@ -96,7 +100,10 @@ public class FloatingPanel {
             layout.setBlurBehindRadius(dp(24));
         }
 
-        root.setOnTouchListener(new View.OnTouchListener() {
+        View dragHandle = root.findViewById(R.id.panelDragHandle);
+        dragHandle.setContentDescription("Drag floating ChessHelper panel");
+        dragHandle.setFocusable(true);
+        dragHandle.setOnTouchListener(new View.OnTouchListener() {
             float downX;
             float downY;
             int startX;
@@ -111,25 +118,29 @@ public class FloatingPanel {
                         startX = layout.x;
                         startY = layout.y;
                         dragging = false;
-                        return false;
+                        return true;
                     case MotionEvent.ACTION_MOVE:
                         float dx = event.getRawX() - downX;
                         float dy = event.getRawY() - downY;
-                        if (Math.hypot(dx, dy) > dp(8)) {
-                            dragging = true;
-                            layout.x = startX + (int) dx;
-                            layout.y = startY + (int) dy;
-                            try {
-                                windowManager.updateViewLayout(root, layout);
-                            } catch (Exception ignored) {}
-                            return true;
+                        if (Math.hypot(dx, dy) > dp(4)) dragging = true;
+                        if (dragging) {
+                            int screenWidth = context.getResources()
+                                    .getDisplayMetrics().widthPixels;
+                            int screenHeight = context.getResources()
+                                    .getDisplayMetrics().heightPixels;
+                            int maxX = Math.max(0, screenWidth - root.getWidth());
+                            int maxY = Math.max(0, screenHeight - root.getHeight());
+                            layout.x = Math.max(0, Math.min(maxX, startX + (int) dx));
+                            layout.y = Math.max(0, Math.min(maxY, startY + (int) dy));
+                            try { windowManager.updateViewLayout(root, layout); }
+                            catch (Exception ignored) {}
                         }
-                        return false;
+                        return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        return dragging;
+                        return true;
                     default:
-                        return false;
+                        return true;
                 }
             }
         });
@@ -140,7 +151,12 @@ public class FloatingPanel {
             root.setScaleX(0.97f);
             root.setScaleY(0.97f);
             root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L).start();
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            android.util.Log.w("ChessHelper/Panel", "Could not attach floating panel", e);
+            root = null;
+            layout = null;
+            return;
+        }
 
         updateSideButtons();
         updatePlayPauseIcon();

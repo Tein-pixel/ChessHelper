@@ -309,13 +309,16 @@ public final class VisionFallbackClient {
                 }
             }
 
-            String bottomText = object.optString("bottom_side", "WHITE");
+            String bottomText = object.optString("bottom_side", "");
+            if (!"WHITE".equalsIgnoreCase(bottomText)
+                    && !"BLACK".equalsIgnoreCase(bottomText)) return null;
             Side bottomSide = "BLACK".equalsIgnoreCase(bottomText)
                     ? Side.BLACK : Side.WHITE;
             char[][] standard = bottomSide == Side.BLACK ? FenBuilder.flip(grid) : grid;
             FenBuilder.Validation validation = FenBuilder.validate(standard);
             float confidence = (float) object.optDouble("confidence", 0.0d);
-            if (!validation.ok || confidence < 0.86f) return null;
+            if (!validation.ok || Float.isNaN(confidence)
+                    || confidence < 0.86f || confidence > 1.0f) return null;
 
             String turn = object.optString("side_to_move", "UNKNOWN");
             Side sideToMove = "WHITE".equalsIgnoreCase(turn) ? Side.WHITE

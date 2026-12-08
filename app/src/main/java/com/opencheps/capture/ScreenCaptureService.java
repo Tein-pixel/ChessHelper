@@ -39,6 +39,7 @@ import com.opencheps.util.ChessUiState;
 import com.opencheps.util.Side;
 import com.opencheps.vision.BoardDetector;
 import com.opencheps.vision.FenBuilder;
+import com.opencheps.vision.FenMetadataTracker;
 import com.opencheps.vision.MoveAnalyzer;
 import com.opencheps.vision.PieceClassifier;
 
@@ -58,7 +59,7 @@ public class ScreenCaptureService extends Service {
     public static final String ACTION_STOP       = "com.opencheps.STOP";
 
     private static final int[] ARROW_COLORS = {
-            0xE4C6D2C9, 0x9BB8C1B9, 0x789CA6AE
+            0xF4A8F0C3, 0xE86CCBFF, 0xE9FFD27A
     };
     private static final long    SAMPLE_PERIOD_MS = 500;
     private static final int     LOST_BOARD_THRESHOLD = 8;
@@ -91,10 +92,14 @@ public class ScreenCaptureService extends Service {
     private int candidateRepeats;
     private Side observedStm = Side.WHITE;
     private String lastEngineFen = "";
+    private String lastFailedEngineFen = "";
+    private long retryFailedEngineAt = 0L;
     private String lastDisplayedArrowFen = "";
+    private final FenMetadataTracker fenMetadata = new FenMetadataTracker();
     private int lostBoardCount = 0;
     private BoardDetector.Board lastKnownBoard;
     private List<ArrowOverlayView.Arrow> currentArrows = new ArrayList<>();
+    private List<StockfishEngine.Pv> currentPvs = new ArrayList<>();
 
     @Nullable @Override public IBinder onBind(Intent i) { return null; }
 
@@ -192,8 +197,15 @@ public class ScreenCaptureService extends Service {
                         } else {
                             lastEngineFen = "";
                             lastDisplayedArrowFen = "";
-                            observedStm = newSide;
-                            panelStatus("Now playing " + newSide);
+                            Side freshTurn = ChessUiState.getTurnSide(getApplicationContext());
+                            if (freshTurn != null) observedStm = freshTurn;
+                            currentPvs.clear();
+                            currentArrows.clear();
+                            OverlayService.clearArrowsOnly();
+                            panelEval("");
+                            panelStatus(observedStm == null
+                                    ? "Turn unknown · waiting for status"
+                                    : "Now playing " + newSide);
                         }
                     }
                 });
@@ -202,14 +214,22 @@ public class ScreenCaptureService extends Service {
     }
 
     private void resetGameState() {
-        confirmedGrid = null; candidateGrid = null;
-        remoteVisionMode=false; remoteBottomSide=Side.WHITE;
-        visionCandidateHash=""; remoteBoardHash=""; visionStableFrames=0;
+        confirmedGrid = null;
+        candidateGrid = null;
+        remoteVisionMode = false;
+        remoteBottomSide = Side.WHITE;
+        visionCandidateHash = "";
+        remoteBoardHash = "";
+        visionStableFrames = 0;
         candidateRepeats = 0;
         lastEngineFen = "";
+        lastFailedEngineFen = "";
+        retryFailedEngineAt = 0L;
         lastDisplayedArrowFen = "";
-        observedStm = Side.WHITE;
+        observedStm = null;
+        fenMetadata.resetUnknown();
         currentArrows.clear();
+        currentPvs.clear();
     }
 
     private final Runnable sampleLoop = new Runnable() {
@@ -287,6 +307,7 @@ public class ScreenCaptureService extends Service {
                 }
                 OverlayService.setBoardFrameColor(0x6600C853);
                 confirmedGrid = startingGridFor(userSide);
+                fenMetadata.resetToInitialPosition();
                 Side uiTurn = ChessUiState.getTurnSide(getApplicationContext());
                 observedStm = uiTurn == null ? Side.WHITE : uiTurn;
                 candidateGrid = null;
@@ -313,8 +334,14 @@ public class ScreenCaptureService extends Service {
                 if (observedStm == userSide && !lastEngineFen.equals(fenOf(confirmedGrid))) {
                     queryEngineAndRender(board, bmp);
                 } else if (observedStm == userSide) {
-                    repushCurrentArrows(board);
-                    panelStatus("Your move (ready)");
+                    if (currentPvs == null || currentPvs.isEmpty()) {
+                        OverlayService.clearArrowsOnly();
+                        panelEval("");
+                        panelStatus("No move suggestion · check position");
+                    } else {
+                        repushCurrentArrows(board);
+                        panelStatus("Your move · suggestions ready");
+                    }
                 } else {
                     OverlayService.clearArrowsOnly();
                     panelStatus(observedStm + "'s turn — waiting");
@@ -344,12 +371,26 @@ public class ScreenCaptureService extends Service {
                     char[][] forced = forceValidGrid(grid);
                     if (forced != null) {
                         confirmedGrid = forced;
+                        fenMetadata.resetUnknown();
+                        currentPvs.clear();
+                        currentArrows.clear();
+                        lastEngineFen = "";
                         classifier.commitConfirmed(confirmedGrid, bmp, board);
-                        observedStm = userSide;
+                        fenMetadata.resetUnknown();
+                        currentPvs.clear();
+                        currentArrows.clear();
+                        lastEngineFen = "";
+                        observedStm = ChessUiState.getTurnSide(getApplicationContext());
                         candidateGrid = null;
                         candidateRepeats = 0;
-                        panelStatus("Forced re-sync");
-                        if (observedStm == userSide) queryEngineAndRender(board, bmp);
+                        OverlayService.clearArrowsOnly();
+                        panelEval("");
+                        panelStatus(observedStm == null
+                                ? "Re-synced · turn unknown"
+                                : "Re-synced · checking position");
+                        if (observedStm != null && observedStm == userSide) {
+                            queryEngineAndRender(board, bmp);
+                        }
                     } else {
                         panelStatus("Position unclear · " + m.changeCount + " changed");
                     }
@@ -366,6 +407,7 @@ public class ScreenCaptureService extends Service {
                 return;
             }
 
+            fenMetadata.recordMove(confirmedGrid, grid, activeBottomSide(), m.mover, m.kind);
             confirmedGrid = grid;
             classifier.commitConfirmed(confirmedGrid, bmp, board);
             observedStm = m.mover == Side.WHITE ? Side.BLACK : Side.WHITE;
@@ -378,8 +420,10 @@ public class ScreenCaptureService extends Service {
                 queryEngineAndRender(board, bmp);
             } else {
                 OverlayService.clearArrowsOnly();
+                currentPvs.clear();
                 currentArrows.clear();
                 lastDisplayedArrowFen = "";
+                panelEval("");
                 panelStatus(observedStm + "'s turn — waiting");
                 panelEval("");
             }
@@ -396,38 +440,120 @@ public class ScreenCaptureService extends Service {
     private void tryInitialVisionRead(Bitmap bmp, BoardDetector.Board board) {
         if (visionFallback == null || !visionFallback.hasConfiguredKey()) {
             panelStatus("Show starting position or configure Vision API");
-            OverlayService.setBoardFrameColor(0x66FFB300); return;
+            OverlayService.setBoardFrameColor(0x66FFB300);
+            return;
         }
-        String hash=visionFallback.boardHash(bmp,board);
-        if (!hash.equals(visionCandidateHash)) { visionCandidateHash=hash; visionStableFrames=1; panelStatus("Board found · confirming…"); return; }
-        if (++visionStableFrames<2 || hash.equals(remoteBoardHash)) return;
+
+        String hash = visionFallback.boardHash(bmp, board);
+        if (!hash.equals(visionCandidateHash)) {
+            visionCandidateHash = hash;
+            visionStableFrames = 1;
+            panelStatus("Board found · confirming…");
+            return;
+        }
+        if (++visionStableFrames < 2 || hash.equals(remoteBoardHash)) return;
+
         panelStatus("Reading board with AI vision…");
-        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,turnHintOrUserSide());
-        remoteBoardHash=hash; visionCandidateHash=""; visionStableFrames=0;
-        if(pos==null){panelStatus("Vision uncertain · keeping last valid position");return;}
-        remoteVisionMode=true; remoteBottomSide=pos.bottomSide; confirmedGrid=pos.grid;
-        observedStm=pos.sideToMove; candidateGrid=null; candidateRepeats=0; lastEngineFen="";
-        panelStatus("AI vision recognized board ("+Math.round(pos.confidence*100)+"%)");
-        if(observedStm==userSide)queryEngineAndRender(board,bmp);
+        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
+        VisionFallbackClient.Position pos =
+                visionFallback.readPosition(bmp, board, turnHint);
+        remoteBoardHash = hash;
+        visionCandidateHash = "";
+        visionStableFrames = 0;
+
+        if (pos == null) {
+            panelStatus("Vision uncertain · keeping last valid position");
+            return;
+        }
+
+        remoteVisionMode = true;
+        remoteBottomSide = pos.bottomSide;
+        confirmedGrid = pos.grid;
+        fenMetadata.resetUnknown();
+        observedStm = pos.sideToMove != null ? pos.sideToMove : turnHint;
+        candidateGrid = null;
+        candidateRepeats = 0;
+        lastEngineFen = "";
+        currentPvs.clear();
+        currentArrows.clear();
+
+        panelStatus("AI vision recognized board (" + Math.round(pos.confidence * 100) + "%)");
+        if (observedStm == null) {
+            OverlayService.clearArrowsOnly();
+            panelEval("");
+            panelStatus("Position read · turn unknown; waiting for turn indicator");
+        } else if (observedStm == userSide) {
+            queryEngineAndRender(board, bmp);
+        } else {
+            OverlayService.clearArrowsOnly();
+            panelEval("");
+            panelStatus("Opponent to move");
+        }
     }
+
     private void processRemoteVisionFrame(Bitmap bmp, BoardDetector.Board board) {
-        String hash=visionFallback.boardHash(bmp,board);
-        if(hash.equals(remoteBoardHash)){visionCandidateHash="";visionStableFrames=0;return;}
-        if(!hash.equals(visionCandidateHash)){visionCandidateHash=hash;visionStableFrames=1;panelStatus("Position changed · confirming…");return;}
-        if(++visionStableFrames<2)return;
+        String hash = visionFallback.boardHash(bmp, board);
+        if (hash.equals(remoteBoardHash)) {
+            visionCandidateHash = "";
+            visionStableFrames = 0;
+            if (observedStm == null) {
+                Side hint = ChessUiState.getTurnSide(getApplicationContext());
+                if (hint != null) {
+                    observedStm = hint;
+                    if (hint == userSide) queryEngineAndRender(board, bmp);
+                    else {
+                        OverlayService.clearArrowsOnly();
+                        panelEval("");
+                        panelStatus("Opponent to move");
+                    }
+                }
+            }
+            return;
+        }
+
+        if (!hash.equals(visionCandidateHash)) {
+            visionCandidateHash = hash;
+            visionStableFrames = 1;
+            panelStatus("Position changed · confirming…");
+            return;
+        }
+        if (++visionStableFrames < 2) return;
+
         panelStatus("Updating position with vision…");
-        VisionFallbackClient.Position pos=visionFallback.readPosition(bmp,board,turnHintOrUserSide());
-        visionCandidateHash="";visionStableFrames=0;
-        if(pos==null){panelStatus("Position unclear · retaining last position");return;}
-        MoveAnalyzer.Result move=MoveAnalyzer.analyze(confirmedGrid,pos.grid);
-        observedStm=move.mover!=null?(move.mover==Side.WHITE?Side.BLACK:Side.WHITE):pos.sideToMove;
-        confirmedGrid=pos.grid;remoteBottomSide=pos.bottomSide;remoteBoardHash=hash;lastEngineFen="";
-        if(observedStm==userSide)queryEngineAndRender(board,bmp);
-        else {OverlayService.clearArrowsOnly();panelEval("");panelStatus("Opponent to move");}
-    }
-    private Side turnHintOrUserSide() {
-        Side hint = ChessUiState.getTurnSide(getApplicationContext());
-        return hint == null ? userSide : hint;
+        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
+        VisionFallbackClient.Position pos =
+                visionFallback.readPosition(bmp, board, turnHint);
+        visionCandidateHash = "";
+        visionStableFrames = 0;
+        if (pos == null) {
+            panelStatus("Position unclear · retaining last position");
+            return;
+        }
+
+        MoveAnalyzer.Result move = MoveAnalyzer.analyze(confirmedGrid, pos.grid);
+        observedStm = move.mover != null
+                ? (move.mover == Side.WHITE ? Side.BLACK : Side.WHITE)
+                : (pos.sideToMove != null ? pos.sideToMove : turnHint);
+        confirmedGrid = pos.grid;
+        remoteBottomSide = pos.bottomSide;
+        remoteBoardHash = hash;
+        fenMetadata.resetUnknown();
+        lastEngineFen = "";
+        lastFailedEngineFen = "";
+        currentPvs.clear();
+        currentArrows.clear();
+
+        if (observedStm == null) {
+            OverlayService.clearArrowsOnly();
+            panelEval("");
+            panelStatus("Position read · turn unknown; waiting for turn indicator");
+        } else if (observedStm == userSide) {
+            queryEngineAndRender(board, bmp);
+        } else {
+            OverlayService.clearArrowsOnly();
+            panelEval("");
+            panelStatus("Opponent to move");
+        }
     }
 
     private Side activeBottomSide(){return remoteVisionMode?remoteBottomSide:(classifier.isTrained()?classifier.bootstrapSide():Side.WHITE);}
@@ -439,79 +565,147 @@ public class ScreenCaptureService extends Service {
 
     private void queryEngineAndRender(BoardDetector.Board board, Bitmap currentBitmap) {
         if (confirmedGrid == null) return;
+
         Side uiTurn = ChessUiState.getTurnSide(getApplicationContext());
         if (uiTurn != null) observedStm = uiTurn;
-        FenBuilder.Validation v = FenBuilder.validate(
-                activeBottomSide() == Side.BLACK
-                        ? FenBuilder.flip(confirmedGrid) : confirmedGrid);
-        if (!v.ok) {
-            panelStatus("Invalid: " + v.reason);
+        if (observedStm == null) {
+            OverlayService.clearArrowsOnly();
+            currentArrows.clear();
+            currentPvs.clear();
+            panelEval("");
+            panelStatus("Turn unknown · waiting for turn indicator");
             return;
         }
-        String fen = FenBuilder.build(confirmedGrid, activeBottomSide(), observedStm);
-        if (fen == null) { panelStatus("FEN build failed"); return; }
+
+        FenBuilder.Validation validation = FenBuilder.validate(
+                activeBottomSide() == Side.BLACK
+                        ? FenBuilder.flip(confirmedGrid) : confirmedGrid);
+        if (!validation.ok) {
+            OverlayService.clearArrowsOnly();
+            currentArrows.clear();
+            currentPvs.clear();
+            panelEval("");
+            panelStatus("Invalid position: " + validation.reason);
+            return;
+        }
+
+        String fen = FenBuilder.build(confirmedGrid, activeBottomSide(), observedStm,
+                fenMetadata.castlingRights(), fenMetadata.enPassantTarget(),
+                fenMetadata.halfmoveClock(), fenMetadata.fullmoveNumber());
+        if (fen == null) {
+            panelStatus("FEN build failed");
+            return;
+        }
+
         if (fen.equals(lastEngineFen)) {
             repushCurrentArrows(board);
             return;
         }
-        lastEngineFen = fen;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (fen.equals(lastFailedEngineFen) && now < retryFailedEngineAt) return;
+
+        // Never leave recommendations from the previous position visible while
+        // a new search is running or when the new search fails.
+        lastEngineFen = "";
+        currentArrows.clear();
+        currentPvs.clear();
+        OverlayService.clearArrowsOnly();
+        panelEval("");
 
         int think = Prefs.thinkMs(getApplicationContext());
         int multiPv = Math.max(1, Math.min(3, Prefs.multiPv(getApplicationContext())));
-        panelStatus("Thinking " + think + " ms…");
+        panelStatus("Analysing · " + think + " ms…");
         try {
-            long t0 = System.currentTimeMillis();
+            long started = System.currentTimeMillis();
             List<StockfishEngine.Pv> pvs = engine.topMoves(fen, think, multiPv);
-            long dt = System.currentTimeMillis() - t0;
-            if (pvs.isEmpty()) { panelStatus("No legal move"); return; }
-            currentArrows = buildArrows(pvs, board);
+            long elapsed = System.currentTimeMillis() - started;
+
+            if (pvs.isEmpty()) {
+                lastEngineFen = fen;
+                OverlayService.clearArrowsOnly();
+                panelEval("");
+                panelStatus("No legal move · checkmate or stalemate");
+                return;
+            }
+
+            currentPvs = new ArrayList<>(pvs);
+            currentArrows = buildArrows(currentPvs, board);
+            lastEngineFen = fen;
+            lastFailedEngineFen = "";
+            retryFailedEngineAt = 0L;
             lastDisplayedArrowFen = fen;
             OverlayService.pushArrows(currentArrows, boardBoundsOnScreen(board));
+
             StockfishEngine.Pv best = pvs.get(0);
-            String evalStr = best.mate
+            String evaluation = best.mate
                     ? "M" + Math.abs(plyToMate(best.cp))
-                    : String.format("%+.2f", best.cp / 100.0);
-            panelEval(formatUci(best.uci) + "  " + evalStr);
-            panelStatus("Your move (" + dt + " ms)");
+                    : String.format(java.util.Locale.ROOT, "%+.2f", best.cp / 100.0);
+            String depth = best.depth > 0 ? " · d" + best.depth : "";
+            panelEval(formatUci(best.uci) + "  " + evaluation + depth);
+            panelStatus(fenMetadata.isComplete()
+                    ? "Best line ready · " + elapsed + " ms"
+                    : "Best line ready · game history unknown");
         } catch (Exception e) {
             Log.w(TAG, "engine query failed", e);
-            panelStatus("Engine query failed");
+            lastFailedEngineFen = fen;
+            retryFailedEngineAt = android.os.SystemClock.elapsedRealtime() + 2500L;
+            OverlayService.clearArrowsOnly();
+            currentArrows.clear();
+            currentPvs.clear();
+            panelEval("");
+            panelStatus("Engine unavailable · retrying shortly");
         }
     }
 
     private void repushCurrentArrows(BoardDetector.Board board) {
-        if (currentArrows == null || currentArrows.isEmpty()) return;
-        List<ArrowOverlayView.Arrow> rebuilt = rebuildArrowsForNewBounds(board);
-        OverlayService.pushArrows(rebuilt, boardBoundsOnScreen(board));
+        if (currentPvs == null || currentPvs.isEmpty()) return;
+        // Recalculate from UCI every time: board position and capture scaling may move.
+        currentArrows = buildArrows(currentPvs, board);
+        OverlayService.pushArrows(currentArrows, boardBoundsOnScreen(board));
     }
 
     private List<ArrowOverlayView.Arrow> rebuildArrowsForNewBounds(BoardDetector.Board board) {
-        return currentArrows;
+        return buildArrows(currentPvs, board);
     }
 
     private List<ArrowOverlayView.Arrow> buildArrows(
             List<StockfishEngine.Pv> pvs, BoardDetector.Board board) {
         List<ArrowOverlayView.Arrow> out = new ArrayList<>();
-        Side persp = activeBottomSide();
+        if (pvs == null || board == null) return out;
+
+        Side perspective = activeBottomSide();
         float cellX = board.square * capToScreenX;
         float cellY = board.square * capToScreenY;
         float cellAvg = (cellX + cellY) * 0.5f;
         float ox = board.left * capToScreenX;
-        float oy = board.top  * capToScreenY;
-        for (int i = 0; i < pvs.size(); i++) {
+        float oy = board.top * capToScreenY;
+
+        for (int i = 0; i < Math.min(3, pvs.size()); i++) {
             String uci = pvs.get(i).uci;
-            if (uci == null || uci.length() < 4) continue;
-            int fx = uci.charAt(0) - 'a', fy = 8 - (uci.charAt(1) - '0');
-            int tx = uci.charAt(2) - 'a', ty = 8 - (uci.charAt(3) - '0');
-            if (persp == Side.BLACK) {
-                fx = 7 - fx; fy = 7 - fy; tx = 7 - tx; ty = 7 - ty;
+            if (uci == null || !uci.matches("[a-h][1-8][a-h][1-8][qrbnQRBN]?")) continue;
+
+            int fromFile = uci.charAt(0) - 'a';
+            int fromRank = 8 - (uci.charAt(1) - '0');
+            int toFile = uci.charAt(2) - 'a';
+            int toRank = 8 - (uci.charAt(3) - '0');
+
+            if (perspective == Side.BLACK) {
+                fromFile = 7 - fromFile;
+                fromRank = 7 - fromRank;
+                toFile = 7 - toFile;
+                toRank = 7 - toRank;
             }
-            float sx = ox + (fx + 0.5f) * cellX, sy = oy + (fy + 0.5f) * cellY;
-            float ex = ox + (tx + 0.5f) * cellX, ey = oy + (ty + 0.5f) * cellY;
-            float baseWidth = Math.max(2.2f, Math.min(5.2f, cellAvg * 0.044f));
-            float width = baseWidth * (i == 0 ? 1.0f : (i == 1 ? 0.78f : 0.64f));
+
+            float sx = ox + (fromFile + 0.5f) * cellX;
+            float sy = oy + (fromRank + 0.5f) * cellY;
+            float ex = ox + (toFile + 0.5f) * cellX;
+            float ey = oy + (toRank + 0.5f) * cellY;
+
+            float baseWidth = Math.max(3.5f, Math.min(8.5f, cellAvg * 0.075f));
+            float width = baseWidth * (i == 0 ? 1f : (i == 1 ? 0.78f : 0.62f));
+            String label = i == 0 ? "1" : (i == 1 ? "2" : "3");
             out.add(new ArrowOverlayView.Arrow(sx, sy, ex, ey,
-                    ARROW_COLORS[Math.min(i, ARROW_COLORS.length - 1)], width, null));
+                    ARROW_COLORS[Math.min(i, ARROW_COLORS.length - 1)], width, label));
         }
         return out;
     }
@@ -551,7 +745,10 @@ public class ScreenCaptureService extends Service {
 
     private String fenOf(char[][] grid) {
         if (grid == null) return "";
-        String f = FenBuilder.build(grid, activeBottomSide(), observedStm);
+        if (observedStm == null) return "";
+        String f = FenBuilder.build(grid, activeBottomSide(), observedStm,
+                fenMetadata.castlingRights(), fenMetadata.enPassantTarget(),
+                fenMetadata.halfmoveClock(), fenMetadata.fullmoveNumber());
         return f == null ? "" : f;
     }
 
