@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.OpenCheps" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1B5E20</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#FF0D1F12</item>
+    </style>
+</resources>
