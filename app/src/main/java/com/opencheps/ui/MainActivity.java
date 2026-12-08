@@ -22,6 +22,7 @@ import androidx.core.app.ActivityCompat;
 
 import com.opencheps.R;
 import com.opencheps.ai.AiSettingsActivity;
+import com.opencheps.ai.VisionFallbackClient;
 import com.opencheps.capture.ScreenCaptureService;
 import com.opencheps.util.ChessUiState;
 import com.opencheps.util.Prefs;
@@ -34,6 +35,7 @@ public class MainActivity extends AppCompatActivity {
     private Button accessibilityButton;
     private TextView accessibilityStatus;
     private TextView statusText;
+    private TextView visionStatus;
     private TextView thinkLabel;
     private TextView linesLabel;
     private SeekBar thinkBar;
@@ -77,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
         accessibilityButton = findViewById(R.id.btnAccessibility);
         accessibilityStatus = findViewById(R.id.accessibilityStatus);
         statusText = findViewById(R.id.status);
+        visionStatus = findViewById(R.id.visionStatus);
         thinkLabel = findViewById(R.id.thinkLabel);
         linesLabel = findViewById(R.id.multiPvLabel);
         thinkBar = findViewById(R.id.thinkBar);
@@ -129,6 +132,11 @@ public class MainActivity extends AppCompatActivity {
 
         overlayButton.setOnClickListener(v -> requestOverlayPermission());
         connectButton.setOnClickListener(v -> {
+            if (!VisionFallbackClient.hasReadyProvider(this)) {
+                toast("Test at least one vision API key + model before scanning");
+                startActivity(new Intent(this, AiSettingsActivity.class));
+                return;
+            }
             if (!ChessUiState.isReaderEnabled(this)) {
                 toast("Enable Safety Guard first");
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -182,16 +190,27 @@ public class MainActivity extends AppCompatActivity {
         stopService(new Intent(this, ScreenCaptureService.class));
         statusText.setText("Disconnected");
         stopButton.setEnabled(false);
-        connectButton.setEnabled(Settings.canDrawOverlays(this)
-                && ChessUiState.isReaderEnabled(this));
+        refreshReadiness();
     }
 
     @Override protected void onResume() {
         super.onResume();
         boolean allowed = Settings.canDrawOverlays(this);
         overlayButton.setText(allowed ? "Overlay allowed" : "Allow overlay");
-        connectButton.setEnabled(allowed && ChessUiState.isReaderEnabled(this));
+        refreshReadiness();
         refreshAccessibilityState();
+    }
+
+    private void refreshReadiness() {
+        boolean aiReady = VisionFallbackClient.hasReadyProvider(this);
+        if (visionStatus != null) {
+            visionStatus.setText(aiReady
+                    ? "Vision AI verified · ready for practice-board scanning"
+                    : "Vision AI not tested · scanning is locked");
+            visionStatus.setTextColor(aiReady ? 0xFF9BC9A9 : 0xFFE0B28D);
+        }
+        connectButton.setEnabled(Settings.canDrawOverlays(this)
+                && ChessUiState.isReaderEnabled(this) && aiReady);
     }
 
     private void requestOverlayPermission() {

@@ -25,6 +25,7 @@ import android.os.IBinder;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -48,6 +49,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class ScreenCaptureService extends Service {
 
@@ -86,6 +89,11 @@ public class ScreenCaptureService extends Service {
     private boolean engineReady;
     private PieceClassifier classifier;
     private VisionFallbackClient visionFallback;
+    private ExecutorService visionExecutor;
+    private volatile boolean visionPending = false;
+    private String pendingVisionHash = "";
+    private String latestObservedBoardHash = "";
+    private int boardRedetectCounter = 0;
     private boolean remoteVisionMode=false;
     private Side remoteBottomSide=Side.WHITE;
     private String visionCandidateHash="", remoteBoardHash="";
@@ -129,6 +137,19 @@ public class ScreenCaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        // Hard gate: no scan session without a verified image-capable model.
+        if (!ChessUiState.isReaderEnabled(getApplicationContext())) {
+            Toast.makeText(this, "Enable Safety Guard before scanning", Toast.LENGTH_LONG).show();
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (!VisionFallbackClient.hasReadyProvider(getApplicationContext())) {
+            Toast.makeText(this, "Test a vision API key and model before scanning",
+                    Toast.LENGTH_LONG).show();
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
         // Ignore accidental duplicate starts; do not replace an active
         // MediaProjection token or create a second engine/worker loop.
         if (projection != null || workerThread != null) {
@@ -181,6 +202,11 @@ public class ScreenCaptureService extends Service {
         engine = new StockfishEngine();
         classifier = new PieceClassifier();
         visionFallback = new VisionFallbackClient(getApplicationContext());
+        visionExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "chesshelper-vision");
+            thread.setPriority(Thread.NORM_PRIORITY);
+            return thread;
+        });
 
         worker.post(() -> {
             try {
@@ -267,6 +293,7 @@ public class ScreenCaptureService extends Service {
     private void resetGameState() {
         confirmedGrid = null;
         candidateGrid = null;
+        latestObservedBoardHash = "";
         remoteVisionMode = false;
         remoteBottomSide = Side.WHITE;
         visionCandidateHash = "";
@@ -304,6 +331,19 @@ public class ScreenCaptureService extends Service {
 
     private void sampleOnce() {
         if (busy || reader == null) return;
+
+        if (!VisionFallbackClient.hasReadyProvider(getApplicationContext())) {
+            paused = true;
+            OverlayService.clearAll();
+            currentPvs.clear();
+            currentArrows.clear();
+            panelEval("");
+            FloatingPanel panel = OverlayService.panel();
+            if (panel != null) panel.setPaused(true);
+            panelStatus("Vision API not verified · scan paused; retest model");
+            drainReader();
+            return;
+        }
 
         if (!ChessUiState.isReaderEnabled(getApplicationContext())) {
             if (!chessComBlocked) {
@@ -346,7 +386,16 @@ public class ScreenCaptureService extends Service {
             img.close();
             img = null;
 
-            BoardDetector.Board board = BoardDetector.locate(bmp);
+            BoardDetector.Board board = lastKnownBoard;
+            boolean locateAgain = board == null || ++boardRedetectCounter >= 16;
+            if (!locateAgain && !BoardDetector.isLikelyBoard(bmp, board)) {
+                locateAgain = true;
+            }
+            if (locateAgain) {
+                board = BoardDetector.locate(bmp);
+                boardRedetectCounter = 0;
+                if (board == null) lastKnownBoard = null;
+            }
 
             if (board == null) {
                 lostBoardCount++;
@@ -506,40 +555,128 @@ public class ScreenCaptureService extends Service {
 
     private void tryInitialVisionRead(Bitmap bmp, BoardDetector.Board board) {
         if (visionFallback == null || !visionFallback.hasConfiguredKey()) {
-            panelStatus("Show starting position or configure Vision API");
+            panelStatus("Test a vision model before scanning");
             OverlayService.setBoardFrameColor(0x66FFB300);
             return;
         }
 
         String hash = visionFallback.boardHash(bmp, board);
+        latestObservedBoardHash = hash;
+        if (visionPending) return;
+
         if (!hash.equals(visionCandidateHash)) {
             visionCandidateHash = hash;
             visionStableFrames = 1;
-            panelStatus("Board found · confirming…");
+            panelStatus("Practice board found · confirming stable position…");
             return;
         }
         if (++visionStableFrames < 2 || hash.equals(remoteBoardHash)) return;
 
-        panelStatus("Reading board with AI vision…");
-        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
-        VisionFallbackClient.Position pos =
-                visionFallback.readPosition(bmp, board, turnHint);
-        remoteBoardHash = hash;
         visionCandidateHash = "";
         visionStableFrames = 0;
+        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
+        launchVisionRead(bmp, board, hash, turnHint, false);
+    }
 
+    private void launchVisionRead(Bitmap source, BoardDetector.Board board,
+                                  String hash, Side turnHint, boolean updateExisting) {
+        if (visionPending || visionExecutor == null || source == null || board == null) return;
+
+        int left = Math.max(0, board.left);
+        int top = Math.max(0, board.top);
+        int side = Math.min(board.side,
+                Math.min(source.getWidth() - left, source.getHeight() - top));
+        if (side < 64) {
+            panelStatus("Board crop is too small · adjust the visible board");
+            return;
+        }
+
+        final Bitmap snapshot;
+        try {
+            snapshot = Bitmap.createBitmap(source, left, top, side, side);
+        } catch (Exception e) {
+            panelStatus("Could not prepare board image");
+            return;
+        }
+        final BoardDetector.Board cropBoard =
+                new BoardDetector.Board(0, 0, side, board.confidence);
+
+        pendingVisionHash = hash;
+        visionPending = true;
+        panelStatus(updateExisting
+                ? "AI reading changed practice position…"
+                : "AI reading practice board…");
+
+        try {
+            visionExecutor.execute(() -> {
+                VisionFallbackClient.Position position = null;
+                try {
+                    position = visionFallback.readPosition(snapshot, cropBoard, turnHint);
+                } catch (Throwable error) {
+                    Log.w(TAG, "Vision worker failed", error);
+                } finally {
+                    if (!snapshot.isRecycled()) snapshot.recycle();
+                }
+
+                final VisionFallbackClient.Position result = position;
+                Handler target = worker;
+                if (target == null || serviceDestroyed) return;
+                target.post(() -> {
+                    visionPending = false;
+                    if (serviceDestroyed || paused) return;
+
+                    if (!hash.equals(latestObservedBoardHash)) {
+                        panelStatus("Board changed during AI read · confirming newest position");
+                        return;
+                    }
+                    if (visionFallback.lastReadFailed()) {
+                        pauseForVisionFailure(visionFallback.lastReadError());
+                        return;
+                    }
+
+                    if (updateExisting) {
+                        acceptRemoteVisionPosition(result, hash, turnHint);
+                    } else {
+                        acceptInitialVisionPosition(result, hash, turnHint);
+                    }
+                });
+            });
+        } catch (Exception rejected) {
+            visionPending = false;
+            if (!snapshot.isRecycled()) snapshot.recycle();
+            panelStatus("AI vision worker unavailable · restart the scan session");
+        }
+    }
+
+    private void pauseForVisionFailure(String detail) {
+        paused = true;
+        OverlayService.clearAll();
+        currentPvs.clear();
+        currentArrows.clear();
+        panelEval("");
+        FloatingPanel panel = OverlayService.panel();
+        if (panel != null) panel.setPaused(true);
+        String reason = detail == null || detail.trim().isEmpty()
+                ? "API request failed" : detail.trim();
+        if (reason.length() > 85) reason = reason.substring(0, 85);
+        panelStatus("AI vision error · scan paused · " + reason + " · retest API");
+    }
+
+    private void acceptInitialVisionPosition(VisionFallbackClient.Position pos,
+                                             String hash, Side turnHint) {
+        remoteBoardHash = hash;
         if (pos == null) {
-            panelStatus("Vision uncertain · keeping last valid position");
+            pauseForVisionFailure("Model returned no valid board");
             return;
         }
 
         char[][] standardPosition = pos.bottomSide == Side.BLACK
                 ? FenBuilder.flip(pos.grid) : pos.grid;
-        FenBuilder.Validation positionValidation = pos.sideToMove == null
+        FenBuilder.Validation validation = pos.sideToMove == null
                 ? FenBuilder.validate(standardPosition)
                 : PositionLegality.validate(standardPosition, pos.sideToMove);
-        if (!positionValidation.ok) {
-            panelStatus("Vision position rejected (" + positionValidation.reason + ")");
+        if (!validation.ok) {
+            pauseForVisionFailure("Rejected board: " + validation.reason);
             return;
         }
 
@@ -554,56 +691,27 @@ public class ScreenCaptureService extends Service {
         currentPvs.clear();
         currentArrows.clear();
 
-        panelStatus("AI vision recognized board (" + Math.round(pos.confidence * 100) + "%)");
-        if (observedStm == null) {
+        panelStatus("Practice board verified by vision (" + Math.round(pos.confidence * 100) + "%)");
+        BoardDetector.Board currentBoard = lastKnownBoard;
+        if (currentBoard == null) {
+            pauseForVisionFailure("Board moved before the read completed");
+        } else if (observedStm == null) {
             OverlayService.clearArrowsOnly();
             panelEval("");
-            panelStatus("Position read · turn unknown; waiting for turn indicator");
+            panelStatus("Position read · turn unknown; waiting for turn selection");
         } else if (observedStm == userSide) {
-            queryEngineAndRender(board, bmp);
+            queryEngineAndRender(currentBoard, null);
         } else {
             OverlayService.clearArrowsOnly();
             panelEval("");
-            panelStatus("Opponent to move");
+            panelStatus("Position read · opponent to move");
         }
     }
 
-    private void processRemoteVisionFrame(Bitmap bmp, BoardDetector.Board board) {
-        String hash = visionFallback.boardHash(bmp, board);
-        if (hash.equals(remoteBoardHash)) {
-            visionCandidateHash = "";
-            visionStableFrames = 0;
-            if (observedStm == null) {
-                Side hint = ChessUiState.getTurnSide(getApplicationContext());
-                if (hint != null) {
-                    observedStm = hint;
-                    if (hint == userSide) queryEngineAndRender(board, bmp);
-                    else {
-                        OverlayService.clearArrowsOnly();
-                        panelEval("");
-                        panelStatus("Opponent to move");
-                    }
-                }
-            }
-            return;
-        }
-
-        if (!hash.equals(visionCandidateHash)) {
-            visionCandidateHash = hash;
-            visionStableFrames = 1;
-            panelStatus("Position changed · confirming…");
-            return;
-        }
-        if (++visionStableFrames < 2) return;
-
-        panelStatus("Updating position with vision…");
-        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
-        VisionFallbackClient.Position pos =
-                visionFallback.readPosition(bmp, board, turnHint);
-        visionCandidateHash = "";
-        visionStableFrames = 0;
+    private void acceptRemoteVisionPosition(VisionFallbackClient.Position pos,
+                                            String hash, Side turnHint) {
         if (pos == null) {
-            panelStatus("Position unclear · retaining last position");
+            pauseForVisionFailure("Model returned no valid updated board");
             return;
         }
 
@@ -625,7 +733,7 @@ public class ScreenCaptureService extends Service {
                 ? FenBuilder.validate(standardPosition)
                 : PositionLegality.validate(standardPosition, nextTurn);
         if (!validation.ok) {
-            panelStatus("Vision position rejected (" + validation.reason + ")");
+            pauseForVisionFailure("Rejected updated board: " + validation.reason);
             return;
         }
 
@@ -639,17 +747,59 @@ public class ScreenCaptureService extends Service {
         currentPvs.clear();
         currentArrows.clear();
 
-        if (observedStm == null) {
+        BoardDetector.Board currentBoard = lastKnownBoard;
+        if (currentBoard == null) {
+            pauseForVisionFailure("Board unavailable after update");
+        } else if (observedStm == null) {
             OverlayService.clearArrowsOnly();
             panelEval("");
-            panelStatus("Position read · turn unknown; waiting for turn indicator");
+            panelStatus("Position read · turn unknown; waiting for turn selection");
         } else if (observedStm == userSide) {
-            queryEngineAndRender(board, bmp);
+            queryEngineAndRender(currentBoard, null);
         } else {
             OverlayService.clearArrowsOnly();
             panelEval("");
-            panelStatus("Opponent to move");
+            panelStatus("Position read · opponent to move");
         }
+    }
+
+    private void processRemoteVisionFrame(Bitmap bmp, BoardDetector.Board board) {
+        String hash = visionFallback.boardHash(bmp, board);
+        latestObservedBoardHash = hash;
+        if (hash.equals(remoteBoardHash)) {
+            visionCandidateHash = "";
+            visionStableFrames = 0;
+            if (!visionPending && observedStm == null) {
+                Side hint = ChessUiState.getTurnSide(getApplicationContext());
+                if (hint != null) {
+                    observedStm = hint;
+                    if (hint == userSide) queryEngineAndRender(board, null);
+                    else {
+                        OverlayService.clearArrowsOnly();
+                        panelEval("");
+                        panelStatus("Practice position read · waiting for your turn");
+                    }
+                }
+            }
+            return;
+        }
+
+        // Keep screen sampling alive while the cloud request runs; never queue
+        // duplicate requests. Any stale response is discarded by hash comparison.
+        if (visionPending) return;
+
+        if (!hash.equals(visionCandidateHash)) {
+            visionCandidateHash = hash;
+            visionStableFrames = 1;
+            panelStatus("Practice position changed · confirming…");
+            return;
+        }
+        if (++visionStableFrames < 2) return;
+
+        visionCandidateHash = "";
+        visionStableFrames = 0;
+        Side turnHint = ChessUiState.getTurnSide(getApplicationContext());
+        launchVisionRead(bmp, board, hash, turnHint, true);
     }
 
     private Side activeBottomSide(){return remoteVisionMode?remoteBottomSide:(classifier.isTrained()?classifier.bootstrapSide():Side.WHITE);}
@@ -906,6 +1056,11 @@ public class ScreenCaptureService extends Service {
         if (newScreenWidth <= 0 || newScreenHeight <= 0
                 || virtualDisplay == null || projection == null) return;
 
+        if (newScreenWidth != screenW || newScreenHeight != screenH) {
+            lastKnownBoard = null;
+            boardRedetectCounter = 0;
+        }
+
         float scale = Math.min(1f, 800f / Math.max(newScreenWidth, newScreenHeight));
         int newCaptureWidth = Math.max(1, Math.round(newScreenWidth * scale));
         int newCaptureHeight = Math.max(1, Math.round(newScreenHeight * scale));
@@ -999,6 +1154,10 @@ public class ScreenCaptureService extends Service {
     @Override public void onDestroy() {
         serviceDestroyed = true;
         if (worker != null) worker.removeCallbacksAndMessages(null);
+        if (visionExecutor != null) {
+            visionExecutor.shutdownNow();
+            visionExecutor = null;
+        }
         if (displayManager != null) {
             try { displayManager.unregisterDisplayListener(displayListener); }
             catch (Exception ignored) {}

@@ -31,6 +31,12 @@ public class AiSettingsActivity extends AppCompatActivity {
     private Spinner openRouterModel;
     private Spinner providerOrder;
     private TextView catalogStatus;
+    private TextView geminiTestStatus;
+    private TextView groqTestStatus;
+    private TextView openRouterTestStatus;
+    private Button geminiTestButton;
+    private Button groqTestButton;
+    private Button openRouterTestButton;
     private List<AiModelCatalog.Model> openRouterModels = AiModelCatalog.defaults();
 
     private static final String[] GEMINI_IDS = {
@@ -88,6 +94,7 @@ public class AiSettingsActivity extends AppCompatActivity {
                 AiKeyVault.getModel(this, "gemini", "gemini-3.5-flash"));
         root.addView(text("3.5 Flash / Flash-Lite only", 10, 0xFF8D969F, false),
                 margin(0, 3, 0, 0));
+        addProviderTestControls(root, "gemini");
 
         divider(root);
         sectionTitle(root, "GROQ");
@@ -95,6 +102,7 @@ public class AiSettingsActivity extends AppCompatActivity {
         groqModel = spinner(root, GROQ_LABELS);
         selectString(groqModel, GROQ_IDS,
                 AiKeyVault.getModel(this, "groq", "qwen/qwen3.8-27b"));
+        addProviderTestControls(root, "groq");
 
         divider(root);
         sectionTitle(root, "OPENROUTER · FREE VISION CATALOG");
@@ -103,6 +111,7 @@ public class AiSettingsActivity extends AppCompatActivity {
         styleSpinner(openRouterModel);
         setOpenRouterAdapter(AiModelCatalog.defaults());
         root.addView(openRouterModel, margin(0, 6, 0, 0));
+        addProviderTestControls(root, "openrouter");
 
         Button refresh = button("Refresh free model catalog", false);
         root.addView(refresh, margin(0, 7, 0, 0));
@@ -198,12 +207,157 @@ public class AiSettingsActivity extends AppCompatActivity {
             AiKeyVault.saveModel(this, "provider_order",
                     ORDER_IDS[providerOrder.getSelectedItemPosition()]);
 
-            Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
-            finish();
+            refreshProviderStatus("gemini");
+            refreshProviderStatus("groq");
+            refreshProviderStatus("openrouter");
+            Toast.makeText(this,
+                    "Settings saved · test each changed key/model before scanning",
+                    Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Could not save settings: " + e.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+
+    private void addProviderTestControls(LinearLayout root, String provider) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView status = text("", 10, 0xFF9BA59E, false);
+        row.addView(status, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button test = button("Test model", false);
+        row.addView(test, new LinearLayout.LayoutParams(dp(112), dp(38)));
+        root.addView(row, margin(0, 7, 0, 0));
+
+        if ("gemini".equals(provider)) {
+            geminiTestStatus = status;
+            geminiTestButton = test;
+        } else if ("groq".equals(provider)) {
+            groqTestStatus = status;
+            groqTestButton = test;
+        } else {
+            openRouterTestStatus = status;
+            openRouterTestButton = test;
+        }
+        test.setOnClickListener(v -> testProvider(provider));
+        refreshProviderStatus(provider);
+    }
+
+    private String providerKey(String provider) {
+        if ("gemini".equals(provider)) return geminiKey.getText().toString().trim();
+        if ("groq".equals(provider)) return groqKey.getText().toString().trim();
+        return openRouterKey.getText().toString().trim();
+    }
+
+    private String providerModel(String provider) {
+        if ("gemini".equals(provider)) {
+            return GEMINI_IDS[Math.max(0, geminiModel.getSelectedItemPosition())];
+        }
+        if ("groq".equals(provider)) {
+            return GROQ_IDS[Math.max(0, groqModel.getSelectedItemPosition())];
+        }
+        return selectedOpenRouterId();
+    }
+
+    private TextView providerStatusView(String provider) {
+        if ("gemini".equals(provider)) return geminiTestStatus;
+        if ("groq".equals(provider)) return groqTestStatus;
+        return openRouterTestStatus;
+    }
+
+    private Button providerTestButton(String provider) {
+        if ("gemini".equals(provider)) return geminiTestButton;
+        if ("groq".equals(provider)) return groqTestButton;
+        return openRouterTestButton;
+    }
+
+    private void refreshProviderStatus(String provider) {
+        TextView status = providerStatusView(provider);
+        if (status == null) return;
+        String model = providerModel(provider);
+        if (AiKeyVault.isVisionProviderReady(this, provider, model)) {
+            status.setText("Verified · key + image model passed");
+            status.setTextColor(0xFF9BC9A9);
+            return;
+        }
+
+        String key = providerKey(provider);
+        String error = AiKeyVault.getVisionTestError(this, provider);
+        if (!error.isEmpty() && key.equals(AiKeyVault.getKey(this, provider))
+                && model.equals(AiKeyVault.getModel(this, provider, model))) {
+            status.setText("Failed · " + (error.length() > 82 ? error.substring(0, 82) : error));
+            status.setTextColor(0xFFE5A19B);
+        } else {
+            status.setText(key.isEmpty()
+                    ? "API key missing"
+                    : "Not verified · test this selected model");
+            status.setTextColor(0xFFB9A68A);
+        }
+    }
+
+    private void testProvider(String provider) {
+        String key = providerKey(provider);
+        String model = providerModel(provider);
+        if (key.isEmpty()) {
+            TextView status = providerStatusView(provider);
+            if (status != null) {
+                status.setText("Enter an API key first");
+                status.setTextColor(0xFFE5A19B);
+            }
+            return;
+        }
+
+        Button test = providerTestButton(provider);
+        TextView status = providerStatusView(provider);
+        if (test != null) test.setEnabled(false);
+        if (status != null) {
+            status.setText("Testing key + image input…");
+            status.setTextColor(0xFFB9C7D4);
+        }
+
+        try {
+            AiKeyVault.saveKey(this, provider, key);
+            AiKeyVault.saveModel(this, provider, model);
+        } catch (Exception e) {
+            if (test != null) test.setEnabled(true);
+            if (status != null) {
+                status.setText("Could not save key securely");
+                status.setTextColor(0xFFE5A19B);
+            }
+            return;
+        }
+
+        new Thread(() -> {
+            boolean passed = false;
+            String error = "";
+            try {
+                VisionFallbackClient.testProvider(getApplicationContext(), provider, model, key);
+                passed = true;
+            } catch (Exception e) {
+                error = e.getMessage() == null ? "Connection/model test failed" : e.getMessage();
+                if (error.length() > 120) error = error.substring(0, 120);
+            }
+
+            AiKeyVault.markVisionProviderTest(
+                    getApplicationContext(), provider, model, key, passed, error);
+            final boolean result = passed;
+            final String detail = error;
+            runOnUiThread(() -> {
+                if (test != null) test.setEnabled(true);
+                refreshProviderStatus(provider);
+                if (status != null && !result) {
+                    status.setText("Failed · " + detail);
+                    status.setTextColor(0xFFE5A19B);
+                } else if (status != null) {
+                    status.setText("Verified · selected vision model is responding");
+                    status.setTextColor(0xFF9BC9A9);
+                }
+            });
+        }, "chesshelper-api-test-" + provider).start();
     }
 
     private EditText keyField(LinearLayout root, String hint, String id) {

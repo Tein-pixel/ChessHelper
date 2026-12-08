@@ -96,6 +96,51 @@ public class BoardDetector {
         return new Board(left, top, side, refined.score);
     }
 
+    /** Fast checker-pattern validation for a cached, axis-aligned board rectangle. */
+    public static boolean isLikelyBoard(Bitmap source, Board board) {
+        if (source == null || board == null || board.side < 64) return false;
+        if (board.left < 0 || board.top < 0
+                || board.left + board.side > source.getWidth()
+                || board.top + board.side > source.getHeight()) return false;
+
+        int cell = board.side / 8;
+        if (cell < 5) return false;
+        double even = 0.0;
+        double odd = 0.0;
+        int evenCount = 0;
+        int oddCount = 0;
+        int[] offsets = {Math.max(1, cell / 5), Math.max(1, (cell * 4) / 5)};
+
+        for (int row = 0; row < 8; row++) {
+            for (int file = 0; file < 8; file++) {
+                double squareMean = 0.0;
+                int samples = 0;
+                int baseX = board.left + file * cell;
+                int baseY = board.top + row * cell;
+                for (int oy : offsets) {
+                    for (int ox : offsets) {
+                        int pixel = source.getPixel(baseX + ox, baseY + oy);
+                        int red = (pixel >> 16) & 255;
+                        int green = (pixel >> 8) & 255;
+                        int blue = pixel & 255;
+                        squareMean += (red * 299 + green * 587 + blue * 114) / 1000.0;
+                        samples++;
+                    }
+                }
+                squareMean /= samples;
+                if (((row + file) & 1) == 0) {
+                    even += squareMean;
+                    evenCount++;
+                } else {
+                    odd += squareMean;
+                    oddCount++;
+                }
+            }
+        }
+        return evenCount > 0 && oddCount > 0
+                && Math.abs(even / evenCount - odd / oddCount) >= 8.0;
+    }
+
     private static Candidate refine(long[] ii, int Wp, int W, int H, Candidate c) {
         Candidate best = c;
         int cell = c.cell;

@@ -20,11 +20,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.zip.CRC32;
 
 public final class VisionFallbackClient {
     private static final String TAG = "ChessHelper/Vision";
     private final Context context;
+    private volatile boolean lastReadFailed;
+    private volatile String lastReadError = "";
 
     public static final class Position {
         public final char[][] grid;
@@ -45,9 +48,72 @@ public final class VisionFallbackClient {
     }
 
     public boolean hasConfiguredKey() {
-        return !AiKeyVault.getKey(context, "gemini").isEmpty()
-                || !AiKeyVault.getKey(context, "groq").isEmpty()
-                || !AiKeyVault.getKey(context, "openrouter").isEmpty();
+        return hasReadyProvider(context);
+    }
+
+    public static boolean hasReadyProvider(Context context) {
+        return context != null && AiKeyVault.hasAnyReadyVisionProvider(context);
+    }
+
+    public boolean lastReadFailed() {
+        return lastReadFailed;
+    }
+
+    public String lastReadError() {
+        return lastReadError;
+    }
+
+    /** Sends a small synthetic checkerboard to the exact selected vision model. */
+    public static void testProvider(Context context, String provider,
+                                    String model, String apiKey) throws Exception {
+        if (context == null || provider == null || model == null
+                || apiKey == null || apiKey.trim().isEmpty()) {
+            throw new IOException("Provider, model, and API key are required");
+        }
+
+        VisionFallbackClient client = new VisionFallbackClient(context);
+        Bitmap sample = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+        try {
+            for (int y = 0; y < 8; y++) {
+                for (int x = 0; x < 8; x++) {
+                    int color = ((x + y) & 1) == 0 ? 0xFFF2F2F2 : 0xFF202020;
+                    for (int py = y * 16; py < (y + 1) * 16; py++) {
+                        for (int px = x * 16; px < (x + 1) * 16; px++) {
+                            sample.setPixel(px, py, color);
+                        }
+                    }
+                }
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            sample.compress(Bitmap.CompressFormat.JPEG, 72, output);
+            String image = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+            String prompt = "This attached image is a simple black-and-white checkerboard. "
+                    + "Confirm that you received and can inspect the image. Reply with exactly "
+                    + "CHESSHELPER_VISION_OK and nothing else.";
+
+            String response;
+            if ("gemini".equals(provider)) {
+                response = client.callGemini(model, apiKey.trim(), prompt, image);
+            } else if ("groq".equals(provider)) {
+                response = client.callOpenAiCompatible(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        apiKey.trim(), model, prompt, image, null);
+            } else if ("openrouter".equals(provider)) {
+                response = client.callOpenAiCompatible(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        apiKey.trim(), model, prompt, image, "openrouter");
+            } else {
+                throw new IOException("Unsupported vision provider");
+            }
+
+            if (response == null || !response.toUpperCase(Locale.ROOT)
+                    .contains("CHESSHELPER_VISION_OK")) {
+                throw new IOException(
+                        "API replied, but the selected model did not pass the image-input test");
+            }
+        } finally {
+            if (!sample.isRecycled()) sample.recycle();
+        }
     }
 
     public String boardHash(Bitmap source, BoardDetector.Board board) {
@@ -70,7 +136,15 @@ public final class VisionFallbackClient {
     }
 
     public Position readPosition(Bitmap source, BoardDetector.Board board, Side defaultSideToMove) {
-        if (source == null || board == null || !hasConfiguredKey()) return null;
+        lastReadFailed = false;
+        lastReadError = "";
+        if (source == null || board == null || !hasConfiguredKey()) {
+            lastReadFailed = true;
+            lastReadError = "No verified vision model is available";
+            return null;
+        }
+        int attemptedProviders = 0;
+        int failedProviders = 0;
 
         Bitmap crop = null;
         Bitmap scaled = null;
@@ -99,41 +173,46 @@ public final class VisionFallbackClient {
             String order = AiKeyVault.getModel(context, "provider_order",
                     "gemini,openrouter,groq");
             for (String provider : providerOrder(order)) {
+                String key = AiKeyVault.getKey(context, provider);
+                String model = AiKeyVault.getModel(context, provider,
+                        "gemini".equals(provider) ? "gemini-3.5-flash"
+                                : "groq".equals(provider) ? "qwen/qwen3.8-27b"
+                                : "nvidia/nemotron-3.5-super-vl:free");
+                if (!AiKeyVault.isVisionProviderReady(context, provider, model)) continue;
+
+                attemptedProviders++;
                 Position result = null;
                 try {
                     if ("gemini".equals(provider)) {
-                        String key = AiKeyVault.getKey(context, "gemini");
-                        if (!key.isEmpty()) {
-                            String selected = AiKeyVault.getModel(context, "gemini",
-                                    "gemini-3.5-flash");
-                            result = tryGemini(selected, key, prompt, image, defaultSideToMove);
-                            if (result == null) {
-                                String alternate = "gemini-3.5-flash".equals(selected)
-                                        ? "gemini-3.5-flash-lite" : "gemini-3.5-flash";
-                                result = tryGemini(alternate, key, prompt, image, defaultSideToMove);
-                            }
+                        result = tryGemini(model, key, prompt, image, defaultSideToMove);
+                        if (result == null) {
+                            failedProviders++;
+                            lastReadError = "Gemini returned an unreadable board";
                         }
                     } else if ("groq".equals(provider)) {
-                        String key = AiKeyVault.getKey(context, "groq");
-                        if (!key.isEmpty()) {
-                            String model = AiKeyVault.getModel(context, "groq",
-                                    "qwen/qwen3.8-27b");
-                            result = parse(callOpenAiCompatible(
-                                    "https://api.groq.com/openai/v1/chat/completions",
-                                    key, model, prompt, image, null), defaultSideToMove);
+                        String raw = callOpenAiCompatible(
+                                "https://api.groq.com/openai/v1/chat/completions",
+                                key, model, prompt, image, null);
+                        result = parse(raw, defaultSideToMove);
+                        if (result == null) {
+                            failedProviders++;
+                            lastReadError = "Groq returned an unreadable board";
                         }
                     } else if ("openrouter".equals(provider)) {
-                        String key = AiKeyVault.getKey(context, "openrouter");
-                        if (!key.isEmpty()) {
-                            String model = AiKeyVault.getModel(context, "openrouter",
-                                    "nvidia/nemotron-3.5-super-vl:free");
-                            result = parse(callOpenAiCompatible(
-                                    "https://openrouter.ai/api/v1/chat/completions",
-                                    key, model, prompt, image, "openrouter"), defaultSideToMove);
+                        String raw = callOpenAiCompatible(
+                                "https://openrouter.ai/api/v1/chat/completions",
+                                key, model, prompt, image, "openrouter");
+                        result = parse(raw, defaultSideToMove);
+                        if (result == null) {
+                            failedProviders++;
+                            lastReadError = "OpenRouter returned an unreadable board";
                         }
                     }
                 } catch (Exception e) {
-                    Log.w(TAG, provider + " vision request failed: " + e.getMessage());
+                    failedProviders++;
+                    lastReadError = e.getMessage() == null
+                            ? provider + " request failed" : e.getMessage();
+                    Log.w(TAG, provider + " vision request failed: " + lastReadError);
                 }
                 if (result != null) {
                     Log.i(TAG, "Position recognized through " + provider
@@ -141,7 +220,15 @@ public final class VisionFallbackClient {
                     return result;
                 }
             }
+            lastReadFailed = attemptedProviders == 0 || failedProviders >= attemptedProviders;
+            if (lastReadError.isEmpty()) {
+                lastReadError = attemptedProviders == 0
+                        ? "No tested provider is available"
+                        : "All tested vision providers failed";
+            }
         } catch (Exception e) {
+            lastReadFailed = true;
+            lastReadError = e.getMessage() == null ? "Vision request failed" : e.getMessage();
             Log.e(TAG, "Vision request failed", e);
         } finally {
             if (scaled != null && !scaled.isRecycled()) scaled.recycle();
@@ -249,8 +336,8 @@ public final class VisionFallbackClient {
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         try {
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(7000);
-            connection.setReadTimeout(14000);
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(9000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
             if (extraHeaders != null) {

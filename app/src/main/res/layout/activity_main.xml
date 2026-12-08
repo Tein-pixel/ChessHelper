@@ -240,6 +240,15 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/visionStatus"
+            android:text="Vision AI not tested · scanning is locked"
+            android:textSize="10sp"
+            android:textColor="#FFE0B28D"
+            android:layout_marginTop="8dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <TextView
             android:id="@+id/thinkLabel"
             android:text="Engine  ·  1500 ms"
             android:textSize="13sp"
